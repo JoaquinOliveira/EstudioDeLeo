@@ -1,0 +1,1357 @@
+import { useState, useEffect } from "react";
+
+const SB_URL = import.meta.env.VITE_SB_URL;
+const SB_KEY = import.meta.env.VITE_SB_KEY;
+const PAGE = 50;
+
+const H = (token) => ({
+  "apikey": SB_KEY,
+  "Authorization": `Bearer ${token || SB_KEY}`,
+  "Content-Type": "application/json",
+  "Prefer": "return=representation"
+});
+
+const DEPTO_COLORS = {
+  "Quilmes":          { bg: "rgba(59,130,246,0.15)",  text: "#2563eb", dot: "#3b82f6" },
+  "CABA":             { bg: "rgba(234,179,8,0.15)",   text: "#b45309", dot: "#eab308" },
+  "Lomas":            { bg: "rgba(34,197,94,0.15)",   text: "#15803d", dot: "#22c55e" },
+  "San Martin":       { bg: "rgba(168,85,247,0.15)",  text: "#7e22ce", dot: "#a855f7" },
+  "San Isidro":       { bg: "rgba(249,115,22,0.15)",  text: "#c2410c", dot: "#f97316" },
+  "LA MATANZA":       { bg: "rgba(236,72,153,0.15)",  text: "#be185d", dot: "#ec4899" },
+  "Lanus":            { bg: "rgba(20,184,166,0.15)",  text: "#0f766e", dot: "#14b8a6" },
+  "Morón":            { bg: "rgba(239,68,68,0.15)",   text: "#b91c1c", dot: "#ef4444" },
+  "Moreno":           { bg: "rgba(251,191,36,0.15)",  text: "#92400e", dot: "#f59e0b" },
+  "Escobar":          { bg: "rgba(99,102,241,0.15)",  text: "#4338ca", dot: "#6366f1" },
+  "Mercedes":         { bg: "rgba(16,185,129,0.15)",  text: "#065f46", dot: "#10b981" },
+  "AVELLANEDA/LANUS": { bg: "rgba(244,63,94,0.15)",   text: "#be123c", dot: "#f43f5e" },
+};
+const DEPTO_COLORS_DARK = {
+  "Quilmes":          { bg: "rgba(59,130,246,0.15)",  text: "#93c5fd", dot: "#3b82f6" },
+  "CABA":             { bg: "rgba(234,179,8,0.15)",   text: "#fde047", dot: "#eab308" },
+  "Lomas":            { bg: "rgba(34,197,94,0.15)",   text: "#86efac", dot: "#22c55e" },
+  "San Martin":       { bg: "rgba(168,85,247,0.15)",  text: "#d8b4fe", dot: "#a855f7" },
+  "San Isidro":       { bg: "rgba(249,115,22,0.15)",  text: "#fdba74", dot: "#f97316" },
+  "LA MATANZA":       { bg: "rgba(236,72,153,0.15)",  text: "#f9a8d4", dot: "#ec4899" },
+  "Lanus":            { bg: "rgba(20,184,166,0.15)",  text: "#5eead4", dot: "#14b8a6" },
+  "Morón":            { bg: "rgba(239,68,68,0.15)",   text: "#fca5a5", dot: "#ef4444" },
+  "Moreno":           { bg: "rgba(251,191,36,0.15)",  text: "#fcd34d", dot: "#f59e0b" },
+  "Escobar":          { bg: "rgba(99,102,241,0.15)",  text: "#a5b4fc", dot: "#6366f1" },
+  "Mercedes":         { bg: "rgba(16,185,129,0.15)",  text: "#6ee7b7", dot: "#10b981" },
+  "AVELLANEDA/LANUS": { bg: "rgba(244,63,94,0.15)",   text: "#fda4af", dot: "#f43f5e" },
+};
+const DC_LIGHT = { bg: "rgba(100,100,120,0.12)", text: "#6b7280", dot: "#9ca3af" };
+const DC_DARK  = { bg: "rgba(100,100,120,0.2)",  text: "#a1a1b5", dot: "#666" };
+
+const TIPO_COLORS_LIGHT  = { "FATSA": { bg: "rgba(239,68,68,0.12)",  text: "#b91c1c" }, "OSPSA": { bg: "rgba(59,130,246,0.12)", text: "#1d4ed8" } };
+const TIPO_COLORS_DARK   = { "FATSA": { bg: "rgba(239,68,68,0.15)",  text: "#fca5a5" }, "OSPSA": { bg: "rgba(59,130,246,0.15)", text: "#93c5fd" } };
+
+const ESTADO_COLORS_LIGHT = {
+  "Inicio":        { bg: "rgba(100,100,120,0.12)", text: "#6b7280" },
+  "Prueba":        { bg: "rgba(251,191,36,0.15)",  text: "#92400e" },
+  "Sentencia":     { bg: "rgba(34,197,94,0.15)",   text: "#15803d" },
+  "Liquidación":   { bg: "rgba(168,85,247,0.15)",  text: "#7e22ce" },
+  "Embargo":       { bg: "rgba(249,115,22,0.15)",  text: "#c2410c" },
+  "Acuerdo":       { bg: "rgba(16,185,129,0.15)",  text: "#065f46" },
+  "Vista de Causa":{ bg: "rgba(99,102,241,0.15)",  text: "#4338ca" },
+  "Concurso":      { bg: "rgba(234,179,8,0.15)",   text: "#b45309" },
+  "Quiebra":       { bg: "rgba(239,68,68,0.15)",   text: "#b91c1c" },
+  "Archivada":     { bg: "rgba(100,100,120,0.12)", text: "#9ca3af" },
+"Desconoce Domicilio":{ bg: "rgba(99,102,241,0.15)",  text: "#4338ca" },
+};
+const ESTADO_COLORS_DARK = {
+  "Inicio":        { bg: "rgba(100,100,120,0.2)",  text: "#a1a1b5" },
+  "Prueba":        { bg: "rgba(251,191,36,0.15)",  text: "#fcd34d" },
+  "Sentencia":     { bg: "rgba(34,197,94,0.15)",   text: "#86efac" },
+  "Liquidación":   { bg: "rgba(168,85,247,0.15)",  text: "#d8b4fe" },
+  "Embargo":       { bg: "rgba(249,115,22,0.15)",  text: "#fdba74" },
+  "Acuerdo":       { bg: "rgba(16,185,129,0.15)",  text: "#6ee7b7" },
+  "Vista de Causa":{ bg: "rgba(99,102,241,0.15)",  text: "#a5b4fc" },
+  "Concurso":      { bg: "rgba(234,179,8,0.15)",   text: "#fde047" },
+  "Quiebra":       { bg: "rgba(239,68,68,0.15)",   text: "#fca5a5" },
+  "Archivada":     { bg: "rgba(100,100,120,0.15)", text: "#6b7280" },
+"Desconoce Domicilio": { bg: "rgba(100,100,120,0.15)", text: "#6b7280" },
+};
+
+const DEPTOS  = ["Quilmes","CABA","San Martin","Lomas","San Isidro","LA MATANZA","Lanus","Morón","Moreno","Escobar","Mercedes","AVELLANEDA/LANUS"];
+const TIPOS   = ["FATSA","OSPSA"];
+const ESTADOS = ["Inicio","Prueba","Sentencia","Liquidación","Embargo","Acuerdo","Vista de Causa","Concurso","Quiebra","Archivada", "Desconoce Domicilio"];
+
+// ── Helpers ───────────────────────────────────────────────────────────────
+// Dispatcher para manejar 401 globalmente
+let _onUnauth = null;
+function setUnauthHandler(fn) { _onUnauth = fn; }
+function checkAuth(r) { if (r.status === 401 || r.status === 403) { _onUnauth?.(); return true; } return false; }
+
+async function sbGet(path, token) {
+  const r = await fetch(`${SB_URL}/rest/v1/${path}`, { headers: H(token) });
+  if (checkAuth(r)) return [];
+  const data = await r.json();
+  return Array.isArray(data) ? data : [];
+}
+async function sbCount(path, token) {
+  const r = await fetch(`${SB_URL}/rest/v1/${path}`, { headers: { ...H(token), "Prefer":"count=exact", "Range":"0-0" } });
+  if (checkAuth(r)) return 0;
+  return parseInt(r.headers.get("Content-Range")?.split("/")[1] || 0);
+}
+async function sbPost(table, data, token) {
+  const r = await fetch(`${SB_URL}/rest/v1/${table}`, { method:"POST", headers:H(token), body:JSON.stringify(data) });
+  if (checkAuth(r)) return null;
+  return r.json();
+}
+async function sbPatch(table, id, data, token) {
+  const r = await fetch(`${SB_URL}/rest/v1/${table}?id=eq.${id}`, { method:"PATCH", headers:H(token), body:JSON.stringify(data) });
+  if (checkAuth(r)) return false;
+  return r.ok;
+}
+async function sbDelete(table, id, token) {
+  const r = await fetch(`${SB_URL}/rest/v1/${table}?id=eq.${id}`, { method:"DELETE", headers:H(token) });
+  if (checkAuth(r)) return false;
+  return r.ok;
+}
+
+// ── Sub-components ────────────────────────────────────────────────────────
+function Badge({ label, colorMap }) {
+  const c = colorMap?.[label] || { bg:"rgba(100,100,120,0.15)", text:"var(--text-muted)" };
+  return <span style={{ background:c.bg, color:c.text, padding:"3px 9px", borderRadius:4, fontSize:11, fontFamily:"DM Mono,monospace", fontWeight:500, whiteSpace:"nowrap" }}>{label||"—"}</span>;
+}
+
+function DeptoTag({ depto, dark }) {
+  if (!depto) return <span style={{ color:"var(--text-muted)" }}>—</span>;
+  const MAP = dark ? DEPTO_COLORS_DARK : DEPTO_COLORS;
+  const DC  = dark ? DC_DARK : DC_LIGHT;
+  const c = MAP[depto] || DC;
+  return (
+    <span style={{ display:"inline-flex", alignItems:"center", gap:5, background:c.bg, color:c.text, padding:"3px 9px", borderRadius:4, fontSize:11, fontFamily:"DM Mono,monospace" }}>
+      <span style={{ width:6, height:6, borderRadius:"50%", background:c.dot, flexShrink:0 }} />{depto}
+    </span>
+  );
+}
+
+function Fmonto({ n }) {
+  if (!n) return <span style={{ color:"var(--text-muted)" }}>—</span>;
+  return <span style={{ fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--accent)" }}>{"ARS "+parseFloat(n).toLocaleString("es-AR",{minimumFractionDigits:0,maximumFractionDigits:0})}</span>;
+}
+
+function Toast({ msg, type, visible }) {
+  return <div style={{ position:"fixed", bottom:28, right:28, background:type==="error"?"#dc2626":"#16a34a", color:"#fff", padding:"14px 20px", borderRadius:8, fontSize:13.5, fontWeight:500, zIndex:999, transform:visible?"translateY(0)":"translateY(80px)", opacity:visible?1:0, transition:"all 0.3s ease", pointerEvents:"none" }}>{msg}</div>;
+}
+
+function Modal({ open, onClose, title, children, width=700 }) {
+  if (!open) return null;
+  return (
+    <div onClick={onClose} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", backdropFilter:"blur(4px)" }}>
+      <div onClick={e=>e.stopPropagation()} style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:14, width, maxWidth:"95vw", maxHeight:"90vh", overflowY:"auto", padding:32 }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:24 }}>
+          <div style={{ fontFamily:"Playfair Display,serif", fontSize:22, fontWeight:700, color:"var(--text-primary)" }}>{title}</div>
+          <button onClick={onClose} style={{ background:"none", border:"none", color:"var(--text-muted)", fontSize:24, cursor:"pointer", padding:4, lineHeight:1 }}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, children }) {
+  return (
+    <div style={{ display:"flex", flexDirection:"column", gap:7 }}>
+      <label style={{ fontFamily:"DM Mono,monospace", fontSize:10, letterSpacing:"0.12em", textTransform:"uppercase", color:"var(--text-muted)" }}>{label}</label>
+      {children}
+    </div>
+  );
+}
+
+function Pagination({ page, total, pageSize, onChange }) {
+  const pages = Math.ceil(total/pageSize);
+  if (pages<=1) return null;
+  return (
+    <div style={{ display:"flex", gap:6, alignItems:"center", padding:"14px 20px", borderTop:"1px solid var(--border)" }}>
+      <span style={{ fontSize:12, color:"var(--text-muted)", fontFamily:"DM Mono,monospace", marginRight:8 }}>{total.toLocaleString("es-AR")} registros</span>
+      <button onClick={()=>onChange(page-1)} disabled={page===1} style={{ background:"var(--btn-ghost-bg)", color:"var(--btn-ghost-text)", border:"1px solid var(--btn-ghost-border)", borderRadius:7, padding:"4px 10px", fontSize:12, cursor:"pointer", opacity:page===1?0.4:1 }}>‹</button>
+      {Array.from({length:Math.min(5,pages)},(_,i)=>{
+        let p = page<=3 ? i+1 : page-2+i;
+        if(p>pages) return null;
+        return <button key={p} onClick={()=>onChange(p)} style={{ padding:"4px 10px", fontSize:12, cursor:"pointer", borderRadius:7, border:"1px solid", background:p===page?"var(--accent)":"var(--btn-ghost-bg)", color:p===page?"#000":"var(--btn-ghost-text)", borderColor:p===page?"var(--accent)":"var(--btn-ghost-border)" }}>{p}</button>;
+      })}
+      <button onClick={()=>onChange(page+1)} disabled={page===pages} style={{ background:"var(--btn-ghost-bg)", color:"var(--btn-ghost-text)", border:"1px solid var(--btn-ghost-border)", borderRadius:7, padding:"4px 10px", fontSize:12, cursor:"pointer", opacity:page===pages?0.4:1 }}>›</button>
+    </div>
+  );
+}
+
+// ── THEME TOGGLE ──────────────────────────────────────────────────────────
+function ThemeToggle({ dark, onToggle }) {
+  return (
+    <button
+      onClick={onToggle}
+      title={dark ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+      style={{ display:"flex", alignItems:"center", justifyContent:"center", gap:7, background:"none", border:"1px solid var(--border)", borderRadius:8, padding:"7px 12px", cursor:"pointer", width:"100%", color:"var(--text-secondary)", fontSize:12, fontFamily:"DM Sans,sans-serif", lineHeight:1 }}
+    >
+      <span style={{ fontSize:14, lineHeight:1, display:"flex", alignItems:"center" }}>{dark ? "☀️" : "🌙"}</span>
+      <span style={{ lineHeight:1 }}>{dark ? "Modo claro" : "Modo oscuro"}</span>
+    </button>
+  );
+}
+
+// ── LOGIN ─────────────────────────────────────────────────────────────────
+function Login({ onLogin, dark }) {
+  const [email, setEmail] = useState("");
+  const [pass, setPass] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const inputS = { background:"var(--bg-input)", border:"1px solid var(--border)", borderRadius:7, padding:"10px 14px", color:"var(--text-primary)", fontFamily:"DM Sans,sans-serif", fontSize:13.5, outline:"none", width:"100%" };
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setLoading(true); setError("");
+    const r = await fetch(`${SB_URL}/auth/v1/token?grant_type=password`, {
+      method:"POST",
+      headers:{ "apikey":SB_KEY, "Content-Type":"application/json" },
+      body: JSON.stringify({ email, password: pass })
+    });
+    const data = await r.json();
+    if (data.access_token) { onLogin(data.access_token, data.user); }
+    else { setError("Email o contraseña incorrectos"); }
+    setLoading(false);
+  }
+
+  return (
+    <div style={{ minHeight:"100vh", background:"var(--bg-app)", display:"flex", alignItems:"center", justifyContent:"center" }}>
+      <div style={{ width:380, background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:14, padding:40 }}>
+        <div style={{ textAlign:"center", marginBottom:32 }}>
+          <div style={{ fontFamily:"Playfair Display,serif", fontSize:24, fontWeight:700, color:"var(--accent)", marginBottom:6 }}>Estudio Jurídico De Leo</div>
+          <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.15em", textTransform:"uppercase" }}>Sistema de Gestión</div>
+        </div>
+        <form onSubmit={handleLogin}>
+          <div style={{ marginBottom:16 }}>
+            <Field label="Email">
+              <input type="email" value={email} onChange={e=>setEmail(e.target.value)} style={inputS} placeholder="usuario@estudiodeleo.com" required />
+            </Field>
+          </div>
+          <div style={{ marginBottom:24 }}>
+            <Field label="Contraseña">
+              <input type="password" value={pass} onChange={e=>setPass(e.target.value)} style={inputS} required />
+            </Field>
+          </div>
+          {error && <div style={{ color:"#dc2626", fontSize:13, marginBottom:16, textAlign:"center" }}>{error}</div>}
+          <button type="submit" disabled={loading} style={{ background:"var(--accent)", color:"#0d0d0f", border:"none", borderRadius:7, padding:"9px 18px", fontFamily:"DM Sans,sans-serif", fontSize:13, fontWeight:600, cursor:"pointer", width:"100%", opacity:loading?0.7:1 }}>
+            {loading ? "Ingresando..." : "Ingresar"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ── MAIN APP ──────────────────────────────────────────────────────────────
+export default function App() {
+  const [dark, setDark] = useState(() => localStorage.getItem("edl_theme") === "dark");
+  const [token, setToken] = useState(() => sessionStorage.getItem("sb_token") || "");
+  const [user, setUser] = useState(null);
+  const [view, setView] = useState("dashboard");
+  const [toast, setToast] = useState({ msg:"", type:"ok", visible:false });
+  const [search, setSearch] = useState("");
+  const [searchTimeout, setSearchTimeout] = useState(null);
+
+  const [exps, setExps] = useState([]);
+  const [expTotal, setExpTotal] = useState(0);
+  const [expPage, setExpPage] = useState(1);
+  const [expFilters, setExpFilters] = useState({ depto:"", tipo:"", estado:"" });
+  const [expSearch, setExpSearch] = useState("");
+  const [expLoading, setExpLoading] = useState(false);
+  const [selectedExp, setSelectedExp] = useState(null);
+  const [editingExp, setEditingExp] = useState(false);
+  const [expForm, setExpForm] = useState({});
+
+  const [conts, setConts] = useState([]);
+  const [contTotal, setContTotal] = useState(0);
+  const [contPage, setContPage] = useState(1);
+  const [contSearch, setContSearch] = useState("");
+  const [contLoading, setContLoading] = useState(false);
+  const [selectedCont, setSelectedCont] = useState(null);
+  const [editingCont, setEditingCont] = useState(false);
+  const [contForm, setContForm] = useState({});
+  const [contExps, setContExps] = useState([]);
+  const [contAcuerdos, setContAcuerdos] = useState([]);
+  const [expAcuerdos, setExpAcuerdos] = useState([]);
+
+  const [dash, setDash] = useState(null);
+  const [showNewExp, setShowNewExp] = useState(false);
+  const [showNewCont, setShowNewCont] = useState(false);
+  const [newExpForm, setNewExpForm] = useState({});
+  const [newContForm, setNewContForm] = useState({});
+  const [contOptions, setContOptions] = useState([]);
+  const [recordatorios, setRecordatorios] = useState([]);
+  const [expRecordatorios, setExpRecordatorios] = useState([]);
+  const [acuerdos, setAcuerdos] = useState([]);
+  const [acuerdoPage, setAcuerdoPage] = useState(1);
+  const [acuerdoTotal, setAcuerdoTotal] = useState(0);
+  const [selectedAcuerdo, setSelectedAcuerdo] = useState(null);
+  const [editingAcuerdo, setEditingAcuerdo] = useState(false);
+  const [acuerdoForm, setAcuerdoForm] = useState({});
+  const [showArchivados, setShowArchivados] = useState(false);
+  const [acuerdoSearch, setAcuerdoSearch] = useState("");
+  const [showNewAcuerdo, setShowNewAcuerdo] = useState(false);
+  const [newAcuerdoForm, setNewAcuerdoForm] = useState({tipo:"extrajudicial", cantidad_cuotas:1});
+  const [cuotas, setCuotas] = useState([]);
+  const [cuotasForm, setCuotasForm] = useState([]);
+  const [acuerdoExpOptions, setAcuerdoExpOptions] = useState([]);
+  const [showNewRec, setShowNewRec] = useState(false);
+  const [newRecForm, setNewRecForm] = useState({});
+
+  // Auto-logout on 401
+  useEffect(() => {
+    setUnauthHandler(() => {
+      sessionStorage.removeItem("sb_token");
+      setToken(""); setUser(null);
+    });
+  }, []);
+
+  // Apply theme to document
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "");
+    localStorage.setItem("edl_theme", dark ? "dark" : "light");
+  }, [dark]);
+
+  // Derived color maps based on theme
+  const TIPO_COLORS   = dark ? TIPO_COLORS_DARK   : TIPO_COLORS_LIGHT;
+  const ESTADO_COLORS = dark ? ESTADO_COLORS_DARK  : ESTADO_COLORS_LIGHT;
+
+  // Inline style shortcuts (theme-aware)
+  const btnP = { background:"var(--accent)", color:"#0d0d0f", border:"none", borderRadius:7, padding:"9px 18px", fontFamily:"DM Sans,sans-serif", fontSize:13, fontWeight:600, cursor:"pointer" };
+  const btnG = { background:"var(--btn-ghost-bg)", color:"var(--btn-ghost-text)", border:"1px solid var(--btn-ghost-border)", borderRadius:7, padding:"8px 14px", fontFamily:"DM Sans,sans-serif", fontSize:13, cursor:"pointer" };
+  const btnD = { background:"rgba(224,85,85,0.12)", color:"#dc2626", border:"1px solid rgba(220,38,38,0.3)", borderRadius:7, padding:"8px 14px", fontFamily:"DM Sans,sans-serif", fontSize:13, cursor:"pointer" };
+  const inputS = { background:"var(--bg-input)", border:"1px solid var(--border)", borderRadius:7, padding:"10px 14px", color:"var(--text-primary)", fontFamily:"DM Sans,sans-serif", fontSize:13.5, outline:"none", width:"100%" };
+  const thStyle = { padding:"11px 16px", textAlign:"left", fontFamily:"DM Mono,monospace", fontSize:9, letterSpacing:"0.12em", textTransform:"uppercase", color:"var(--text-muted)", background:"var(--th-bg)", borderBottom:"1px solid var(--border)", whiteSpace:"nowrap" };
+
+  function showToast(msg, type="ok") {
+    setToast({ msg, type, visible:true });
+    setTimeout(() => setToast(t=>({...t,visible:false})), 2500);
+  }
+
+  function handleLogin(t, u) {
+    sessionStorage.setItem("sb_token", t);
+    setToken(t); setUser(u);
+  }
+
+  function handleLogout() {
+    sessionStorage.removeItem("sb_token");
+    setToken(""); setUser(null);
+  }
+
+  // ── DASHBOARD ──
+  useEffect(() => { if (token && view==="dashboard") loadDash(); }, [view, token]);
+
+  async function loadDash() {
+    const [expCount, contCount, deptData, recent, recs] = await Promise.all([
+      sbCount("expedientes", token),
+      sbCount("contribuyentes", token),
+      sbGet("expedientes?select=depto&limit=2000", token),
+      sbGet("expedientes?select=id,numero,empresa,depto,tipo,estado&order=created_at.desc&limit=10", token),
+      sbGet("recordatorios?visto=eq.false&order=fecha.asc&limit=50", token).catch(()=>[]),
+    ]);
+    const safeDept = Array.isArray(deptData) ? deptData : [];
+    const safeRecent = Array.isArray(recent) ? recent : [];
+    const safeRecs = Array.isArray(recs) ? recs : [];
+    const dCount = {};
+    safeDept.forEach(e => { if(e.depto) dCount[e.depto]=(dCount[e.depto]||0)+1; });
+    setDash({ expCount, contCount, dCount, recent: safeRecent });
+    setRecordatorios(safeRecs);
+  }
+
+  // ── RECORDATORIOS ──
+  async function loadRecordatorios() {
+    const recs = await sbGet("recordatorios?visto=eq.false&order=fecha.asc&limit=50", token);
+    setRecordatorios(Array.isArray(recs) ? recs : []);
+  }
+
+  async function createRec() {
+    if (!newRecForm.descripcion||!newRecForm.fecha) { showToast("Completá descripción y fecha","error"); return; }
+    const payload = {
+      expediente_id: selectedExp?.id || null,
+      expediente_numero: selectedExp?.numero || null,
+      descripcion: newRecForm.descripcion,
+      fecha: newRecForm.fecha,
+      visto: false,
+    };
+    const res = await sbPost("recordatorios", payload, token);
+    const created = Array.isArray(res) ? res[0] : res;
+    if (created && created.id) {
+      showToast("✓ Recordatorio creado");
+      setShowNewRec(false); setNewRecForm({});
+      setRecordatorios(prev => [...prev, created].sort((a,b)=>a.fecha.localeCompare(b.fecha)));
+      if (created.expediente_id) {
+        setExpRecordatorios(prev => [...prev, created].sort((a,b)=>a.fecha.localeCompare(b.fecha)));
+      }
+    } else showToast("Error al crear recordatorio","error");
+  }
+
+  async function marcarVisto(id) {
+    await sbPatch("recordatorios", id, { visto: true }, token);
+    setRecordatorios(r => r.filter(x => x.id !== id));
+    setExpRecordatorios(r => r.map(x => x.id === id ? {...x, visto: true} : x));
+  }
+
+  async function deleteRec(id) {
+    await sbDelete("recordatorios", id, token);
+    setRecordatorios(r => r.filter(x => x.id !== id));
+    setExpRecordatorios(r => r.filter(x => x.id !== id));
+  }
+
+  // ── EXPEDIENTES ──
+  useEffect(() => { if (token && view==="expedientes") loadExps(); }, [view, expPage, expFilters, expSearch, token]);
+
+  async function loadExps() {
+    setExpLoading(true);
+    const filters = [];
+    if (expFilters.depto)  filters.push(`depto=eq.${encodeURIComponent(expFilters.depto)}`);
+    if (expFilters.tipo)   filters.push(`tipo=eq.${expFilters.tipo}`);
+    if (expFilters.estado) filters.push(`estado=eq.${encodeURIComponent(expFilters.estado)}`);
+    if (expSearch) filters.push(`or=(numero.ilike.*${encodeURIComponent(expSearch)}*,empresa.ilike.*${encodeURIComponent(expSearch)}*)`);
+    const qs = filters.length ? "&"+filters.join("&") : "";
+    const offset = (expPage-1)*PAGE;
+    const [total, data] = await Promise.all([
+      sbCount(`expedientes?select=id${qs}`, token),
+      sbGet(`expedientes?select=id,numero,empresa,depto,juzgado,tipo,estado,monto_reclamado,monto_historico,fecha_inicio,periodos,notas,ultima_fecha${qs}&order=created_at.desc&limit=${PAGE}&offset=${offset}`, token)
+    ]);
+    setExpTotal(total); setExps(data); setExpLoading(false);
+  }
+
+  async function openExp(exp) {
+    setSelectedExp(exp); setExpForm({...exp}); setEditingExp(false);
+    if (exp.id) {
+      const [recs, acuerdosData] = await Promise.all([
+        sbGet(`recordatorios?expediente_id=eq.${exp.id}&order=fecha.asc&limit=50`, token),
+        sbGet(`acuerdos?expediente_id=eq.${exp.id}&select=id,numero_convenio,tipo,periodos,monto_total,cantidad_cuotas&order=created_at.desc&limit=50`, token),
+      ]);
+      setExpRecordatorios(Array.isArray(recs) ? recs : []);
+      setExpAcuerdos(Array.isArray(acuerdosData) ? acuerdosData : []);
+    } else {
+      setExpRecordatorios([]);
+      setExpAcuerdos([]);
+    }
+  }
+
+  async function saveExp() {
+    const ok = await sbPatch("expedientes", expForm.id, {
+      numero:expForm.numero, empresa:expForm.empresa, depto:expForm.depto, juzgado:expForm.juzgado,
+      tipo:expForm.tipo, estado:expForm.estado,
+      monto_reclamado:expForm.monto_reclamado||null, monto_historico:expForm.monto_historico||null,
+      fecha_inicio:expForm.fecha_inicio||null, periodos:expForm.periodos||null,
+      notas:expForm.notas||null, ultima_fecha:expForm.ultima_fecha||null,
+    }, token);
+    if (ok) { showToast("✓ Expediente actualizado"); setSelectedExp(expForm); setEditingExp(false); loadExps(); }
+    else showToast("Error al guardar", "error");
+  }
+
+  async function deleteExp() {
+    if (!confirm("¿Eliminar este expediente?")) return;
+    await sbDelete("expedientes", expForm.id, token);
+    showToast("Expediente eliminado"); setSelectedExp(null); loadExps();
+  }
+
+  async function createExp() {
+    if (!newExpForm.numero||!newExpForm.depto||!newExpForm.tipo||!newExpForm.empresa) { showToast("Completá los campos obligatorios","error"); return; }
+    const res = await sbPost("expedientes", newExpForm, token);
+    if (res&&!res.message) { showToast("✓ Expediente creado"); setShowNewExp(false); setNewExpForm({}); loadExps(); }
+    else showToast("Error al crear","error");
+  }
+
+  // ── CONTRIBUYENTES ──
+  useEffect(() => { if (token && view==="contribuyentes") loadConts(); }, [view, contPage, contSearch, token]);
+
+  async function loadConts() {
+    setContLoading(true);
+    const qs = contSearch ? `&or=(nombre.ilike.*${encodeURIComponent(contSearch)}*,cuit.ilike.*${encodeURIComponent(contSearch)}*)` : "";
+    const offset = (contPage-1)*PAGE;
+    const [total, data] = await Promise.all([
+      sbCount(`contribuyentes?select=id${qs}`, token),
+      sbGet(`contribuyentes?select=id,nombre,cuit,domicilio,telefono,email${qs}&order=nombre.asc&limit=${PAGE}&offset=${offset}`, token)
+    ]);
+    setContTotal(total); setConts(data); setContLoading(false);
+  }
+
+  async function openCont(cont) {
+    setSelectedCont(cont); setContForm({...cont}); setEditingCont(false);
+    const [exps, acuerdosData] = await Promise.all([
+      sbGet(`expedientes?empresa=eq.${encodeURIComponent(cont.nombre)}&select=id,numero,depto,tipo,estado,monto_reclamado&limit=100`, token),
+      sbGet(`acuerdos?contribuyente_nombre=eq.${encodeURIComponent(cont.nombre)}&select=id,numero_convenio,tipo,periodos,monto_total,cantidad_cuotas,archivado&order=created_at.desc&limit=100`, token),
+    ]);
+    setContExps(exps);
+    setContAcuerdos(acuerdosData.filter(a=>!a.archivado));
+  }
+
+  async function saveCont() {
+    const ok = await sbPatch("contribuyentes", contForm.id, {
+      nombre:contForm.nombre, cuit:contForm.cuit, domicilio:contForm.domicilio||null,
+      telefono:contForm.telefono||null, email:contForm.email||null,
+    }, token);
+    if (ok) { showToast("✓ Contribuyente actualizado"); setSelectedCont(contForm); setEditingCont(false); loadConts(); }
+    else showToast("Error al guardar","error");
+  }
+
+  async function deleteCont() {
+    if (!confirm("¿Eliminar este contribuyente?")) return;
+    await sbDelete("contribuyentes", contForm.id, token);
+    showToast("Contribuyente eliminado"); setSelectedCont(null); loadConts();
+  }
+
+  async function createCont() {
+    if (!newContForm.nombre||!newContForm.cuit) { showToast("Completá nombre y CUIT","error"); return; }
+    const res = await sbPost("contribuyentes", newContForm, token);
+    if (res&&!res.message) { showToast("✓ Contribuyente creado"); setShowNewCont(false); setNewContForm({}); loadConts(); }
+    else showToast("Error al crear","error");
+  }
+
+  async function loadContOptions() {
+    const data = await sbGet("contribuyentes?select=nombre&order=nombre.asc&limit=500", token);
+    setContOptions(data.map(c=>c.nombre));
+  }
+
+  // ── ACUERDOS ──
+  useEffect(() => { if (token && view==="acuerdos") loadAcuerdos(); }, [view, acuerdoPage, acuerdoSearch, showArchivados, token]);
+
+  async function loadAcuerdos() {
+    const offset = (acuerdoPage-1)*PAGE;
+    const archFilter = showArchivados ? "&archivado=eq.true" : "&archivado=eq.false";
+    const qs = acuerdoSearch ? `&or=(numero_convenio.ilike.*${encodeURIComponent(acuerdoSearch)}*,contribuyente_nombre.ilike.*${encodeURIComponent(acuerdoSearch)}*,expediente_numero.ilike.*${encodeURIComponent(acuerdoSearch)}*)` : "";
+    const [total, data] = await Promise.all([
+      sbCount(`acuerdos?select=id${archFilter}${qs}`, token),
+      sbGet(`acuerdos?select=id,numero_convenio,contribuyente_nombre,expediente_numero,tipo,periodos,monto_total,cantidad_cuotas,archivado${archFilter}${qs}&order=created_at.desc&limit=${PAGE}&offset=${offset}`, token)
+    ]);
+    setAcuerdoTotal(total); setAcuerdos(data);
+  }
+
+  async function openAcuerdo(acuerdo) {
+    setEditingAcuerdo(false);
+    const [full, cuotasData] = await Promise.all([
+      sbGet(`acuerdos?id=eq.${acuerdo.id}&select=id,numero_convenio,contribuyente_nombre,expediente_id,expediente_numero,tipo,periodos,monto_total,cantidad_cuotas,notas,archivado&limit=1`, token),
+      sbGet(`cuotas?acuerdo_id=eq.${acuerdo.id}&order=numero.asc`, token),
+    ]);
+    const a = full[0] || acuerdo;
+    setSelectedAcuerdo(a); setAcuerdoForm({...a});
+    setCuotas(cuotasData);
+  }
+
+  async function toggleCuota(cuota) {
+    const nuevoPagado = !cuota.pagado;
+    await sbPatch("cuotas", cuota.id, { pagado: nuevoPagado, fecha_pago: nuevoPagado ? new Date().toISOString().split("T")[0] : null }, token);
+    setCuotas(prev => prev.map(c => c.id === cuota.id ? {...c, pagado: nuevoPagado, fecha_pago: nuevoPagado ? new Date().toISOString().split("T")[0] : null} : c));
+  }
+
+  async function deleteAcuerdo() {
+    if (!confirm("¿Eliminar este acuerdo y todas sus cuotas?")) return;
+    await sbDelete("acuerdos", selectedAcuerdo.id, token);
+    setSelectedAcuerdo(null); setCuotas([]); loadAcuerdos();
+    showToast("Acuerdo eliminado");
+  }
+
+  async function archivarAcuerdo() {
+    const nuevoEstado = !selectedAcuerdo.archivado;
+    await sbPatch("acuerdos", selectedAcuerdo.id, { archivado: nuevoEstado }, token);
+    const updated = {...selectedAcuerdo, archivado: nuevoEstado};
+    setSelectedAcuerdo(updated);
+    loadAcuerdos();
+    showToast(nuevoEstado ? "Acuerdo archivado" : "Acuerdo desarchivado");
+  }
+
+  async function saveAcuerdo() {
+    const f = acuerdoForm;
+    const ok = await sbPatch("acuerdos", f.id, {
+      numero_convenio: f.numero_convenio,
+      tipo: f.tipo,
+      periodos: f.periodos || null,
+      monto_total: f.monto_total || null,
+      expediente_id: f.expediente_id || null,
+      expediente_numero: f.expediente_numero || null,
+      notas: f.notas || null,
+    }, token);
+    if (ok) {
+      showToast("✓ Acuerdo actualizado");
+      setSelectedAcuerdo({...selectedAcuerdo, ...f});
+      setEditingAcuerdo(false);
+      loadAcuerdos();
+    } else showToast("Error al guardar","error");
+  }
+
+  function buildCuotasForm(cantidad, monto_total) {
+    const n = parseInt(cantidad) || 1;
+    const montoBase = monto_total ? Math.round((parseFloat(monto_total)/n)*100)/100 : "";
+    const hoy = new Date();
+    return Array.from({length: n}, (_, i) => {
+      const d = new Date(hoy); d.setMonth(d.getMonth()+i+1);
+      return { numero: i+1, monto: montoBase, vencimiento: d.toISOString().split("T")[0] };
+    });
+  }
+
+  async function createAcuerdo() {
+    const f = newAcuerdoForm;
+    if (!f.numero_convenio || !f.contribuyente_nombre) { showToast("Completá convenio y contribuyente","error"); return; }
+    if (cuotasForm.some(c => !c.monto || !c.vencimiento)) { showToast("Completá monto y vencimiento de cada cuota","error"); return; }
+    const res = await sbPost("acuerdos", {
+      numero_convenio: f.numero_convenio,
+      contribuyente_nombre: f.contribuyente_nombre,
+      expediente_id: f.expediente_id || null,
+      expediente_numero: f.expediente_numero || null,
+      tipo: f.tipo || "extrajudicial",
+      periodos: f.periodos || null,
+      monto_total: f.monto_total || null,
+      cantidad_cuotas: cuotasForm.length,
+      notas: f.notas || null,
+    }, token);
+    const created = Array.isArray(res) ? res[0] : res;
+    if (!created?.id) { showToast("Error al crear acuerdo","error"); return; }
+    // Insert cuotas
+    for (const c of cuotasForm) {
+      await sbPost("cuotas", { acuerdo_id: created.id, numero: c.numero, monto: parseFloat(c.monto), vencimiento: c.vencimiento, pagado: false }, token);
+    }
+    showToast("✓ Acuerdo creado");
+    setShowNewAcuerdo(false); setNewAcuerdoForm({tipo:"extrajudicial", cantidad_cuotas:1}); setCuotasForm([]);
+    loadAcuerdos();
+  }
+
+  async function loadExpParaAcuerdo(nombreCont) {
+    if (!nombreCont) { setAcuerdoExpOptions([]); return; }
+    const data = await sbGet(`expedientes?empresa=eq.${encodeURIComponent(nombreCont)}&select=id,numero&order=numero.asc&limit=100`, token);
+    setAcuerdoExpOptions(data);
+  }
+
+  function handleSearch(val) {
+    setSearch(val);
+    if (searchTimeout) clearTimeout(searchTimeout);
+    setSearchTimeout(setTimeout(() => {
+      if (view==="expedientes") { setExpSearch(val); setExpPage(1); }
+      else if (view==="contribuyentes") { setContSearch(val); setContPage(1); }
+      else if (view==="acuerdos") { setAcuerdoSearch(val); setAcuerdoPage(1); }
+      else { setView("expedientes"); setExpSearch(val); setExpPage(1); }
+    }, 350));
+  }
+
+  if (!token) return <Login onLogin={handleLogin} dark={dark} />;
+
+  return (
+    <div style={{ display:"flex", minHeight:"100vh", background:"var(--bg-app)", color:"var(--text-primary)", fontFamily:"DM Sans,sans-serif" }}>
+
+      {/* SIDEBAR */}
+      <aside style={{ width:240, minHeight:"100vh", background:"var(--bg-panel)", borderRight:"1px solid var(--border)", display:"flex", flexDirection:"column", position:"fixed", top:0, left:0, zIndex:100 }}>
+        <div style={{ padding:"28px 24px 20px", borderBottom:"1px solid var(--border)" }}>
+          <div style={{ fontFamily:"Playfair Display,serif", fontSize:15, fontWeight:700, color:"var(--accent)", lineHeight:1.3 }}>Estudio Jurídico<br/>De Leo</div>
+          <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, color:"var(--text-muted)", letterSpacing:"0.15em", textTransform:"uppercase", marginTop:4 }}>Sistema de Gestión</div>
+        </div>
+        <nav style={{ padding:"16px 12px", flex:1 }}>
+          <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, letterSpacing:"0.2em", textTransform:"uppercase", color:"var(--text-muted)", padding:"0 12px", marginBottom:8 }}>Principal</div>
+          {[{id:"dashboard",icon:"⚖️",label:"Dashboard"},{id:"expedientes",icon:"📋",label:"Expedientes"},{id:"contribuyentes",icon:"🏢",label:"Contribuyentes"},{id:"acuerdos",icon:"🤝",label:"Acuerdos"}].map(item=>(
+            <div key={item.id} onClick={()=>{ setView(item.id); setSearch(""); setExpSearch(""); setContSearch(""); }} style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 12px", borderRadius:6, cursor:"pointer", fontSize:13.5, color:view===item.id?"var(--accent)":"var(--text-secondary)", background:view===item.id?"var(--accent-dim)":"none", marginBottom:2 }}>
+              <span style={{ fontSize:15, width:18, textAlign:"center" }}>{item.icon}</span>
+              <span style={{ flex:1 }}>{item.label}</span>
+              {item.id==="dashboard" && recordatorios.filter(r=>r.fecha<=new Date().toISOString().split("T")[0]).length>0 && (
+                <span style={{ background:"#dc2626", color:"#fff", borderRadius:10, padding:"1px 7px", fontSize:10, fontWeight:700, lineHeight:"16px", minWidth:18, textAlign:"center" }}>
+                  {recordatorios.filter(r=>r.fecha<=new Date().toISOString().split("T")[0]).length}
+                </span>
+              )}
+            </div>
+          ))}
+          <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, letterSpacing:"0.2em", textTransform:"uppercase", color:"var(--text-muted)", padding:"0 12px", margin:"16px 0 8px" }}>Cargar</div>
+          <div onClick={()=>{ setShowNewExp(true); loadContOptions(); }} style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 12px", borderRadius:6, cursor:"pointer", fontSize:13.5, color:"var(--text-secondary)" }}>
+            <span style={{ fontSize:15, width:18, textAlign:"center" }}>➕</span> Nuevo Expediente
+          </div>
+          <div onClick={()=>setShowNewCont(true)} style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 12px", borderRadius:6, cursor:"pointer", fontSize:13.5, color:"var(--text-secondary)" }}>
+            <span style={{ fontSize:15, width:18, textAlign:"center" }}>➕</span> Nuevo Contribuyente
+            </div>
+            <div onClick={()=>{ setShowNewAcuerdo(true); setCuotasForm(buildCuotasForm(1,"")); loadContOptions(); }} style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 12px", borderRadius:6, cursor:"pointer", fontSize:13.5, color:"var(--text-secondary)" }}>
+              <span style={{ fontSize:15, width:18, textAlign:"center" }}>➕</span> Nuevo Acuerdo
+          </div>
+        </nav>
+        <div style={{ padding:16, borderTop:"1px solid var(--border)" }}>
+          <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, letterSpacing:"0.15em", textTransform:"uppercase", color:"var(--text-muted)", marginBottom:8 }}>Jurisdicciones</div>
+          {Object.entries(dark ? DEPTO_COLORS_DARK : DEPTO_COLORS).slice(0,8).map(([d,c])=>(
+            <div key={d} onClick={()=>{ setView("expedientes"); setExpFilters(f=>({...f,depto:f.depto===d?"":d})); setExpPage(1); }} style={{ display:"flex", alignItems:"center", gap:7, marginBottom:5, cursor:"pointer" }}>
+              <span style={{ width:8, height:8, borderRadius:"50%", background:c.dot, flexShrink:0 }} />
+              <span style={{ fontSize:11, color:expFilters.depto===d?c.text:"var(--text-muted)" }}>{d}</span>
+            </div>
+          ))}
+          <div style={{ marginTop:12, paddingTop:12, borderTop:"1px solid var(--border)" }}>
+            <ThemeToggle dark={dark} onToggle={()=>setDark(d=>!d)} />
+          </div>
+          <div style={{ marginTop:8 }}>
+            <button onClick={handleLogout} style={{ ...btnG, width:"100%", fontSize:12, justifyContent:"center" }}>Cerrar sesión</button>
+          </div>
+        </div>
+      </aside>
+
+      {/* MAIN */}
+      <main style={{ marginLeft:240, flex:1, display:"flex", flexDirection:"column" }}>
+        <div style={{ padding:"18px 32px", borderBottom:"1px solid var(--border)", display:"flex", alignItems:"center", justifyContent:"space-between", background:"var(--bg-panel)", position:"sticky", top:0, zIndex:50 }}>
+          <div style={{ fontFamily:"Playfair Display,serif", fontSize:21, fontWeight:600, color:"var(--text-primary)" }}>
+            {{dashboard:"Dashboard",expedientes:"Expedientes",contribuyentes:"Contribuyentes",acuerdos:"Acuerdos"}[view]||view}
+          </div>
+          <div style={{ display:"flex", alignItems:"center", gap:8, background:"var(--bg-elevated)", border:"1px solid var(--border)", borderRadius:8, padding:"8px 14px", width:300 }}>
+            <span style={{ color:"var(--text-muted)" }}>🔍</span>
+            <input value={search} onChange={e=>handleSearch(e.target.value)} placeholder="Buscar expediente, empresa, acuerdo..." style={{ background:"none", border:"none", outline:"none", color:"var(--text-primary)", fontFamily:"DM Sans,sans-serif", fontSize:13, width:"100%" }} />
+          </div>
+        </div>
+
+        <div style={{ padding:32, flex:1 }}>
+
+          {/* DASHBOARD */}
+          {view==="dashboard" && dash && (
+            <div>
+              <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:32 }}>
+                {[
+                  { label:"Expedientes", value:dash.expCount.toLocaleString("es-AR"), sub:"en gestión activa" },
+                  { label:"Contribuyentes", value:dash.contCount.toLocaleString("es-AR"), sub:"empresas registradas" },
+                  { label:"Jurisdicciones", value:Object.keys(dash.dCount).length, sub:"activas" },
+                ].map(k=>(
+                  <div key={k.label} style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, padding:22, position:"relative", overflow:"hidden" }}>
+                    <div style={{ position:"absolute", top:0, left:0, right:0, height:2, background:"var(--accent)", opacity:0.7 }} />
+                    <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:10 }}>{k.label}</div>
+                    <div style={{ fontFamily:"Playfair Display,serif", fontSize:34, fontWeight:700, lineHeight:1, marginBottom:6, color:"var(--text-primary)" }}>{k.value}</div>
+                    <div style={{ fontSize:12, color:"var(--text-muted)" }}>{k.sub}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display:"grid", gridTemplateColumns:"1.5fr 1fr", gap:20 }}>
+                <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
+                  <div style={{ padding:"18px 22px", borderBottom:"1px solid var(--border)", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                    <span style={{ fontFamily:"Playfair Display,serif", fontSize:15, fontWeight:600, color:"var(--text-primary)" }}>Últimos Expedientes</span>
+                    <button onClick={()=>setView("expedientes")} style={{ ...btnG, padding:"5px 12px", fontSize:12 }}>Ver todos →</button>
+                  </div>
+                  <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                    <thead><tr>{["Nº","Empresa","Depto","Tipo","Estado"].map(h=><th key={h} style={thStyle}>{h}</th>)}</tr></thead>
+                    <tbody>
+                      {dash.recent.map(e=>(
+                        <tr key={e.numero} onClick={()=>{ setView("expedientes"); openExp(e); }} style={{ borderBottom:"1px solid var(--border)", cursor:"pointer" }} onMouseEnter={ev=>ev.currentTarget.style.background="var(--bg-row-hover)"} onMouseLeave={ev=>ev.currentTarget.style.background="none"}>
+                          <td style={{ padding:"11px 16px", fontFamily:"DM Mono,monospace", color:"var(--accent)", fontSize:12 }}>{e.numero}</td>
+                          <td style={{ padding:"11px 16px", color:"var(--text-secondary)", maxWidth:160, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{e.empresa}</td>
+                          <td style={{ padding:"11px 16px" }}><DeptoTag depto={e.depto} dark={dark} /></td>
+                          <td style={{ padding:"11px 16px" }}><Badge label={e.tipo} colorMap={TIPO_COLORS} /></td>
+                          <td style={{ padding:"11px 16px" }}><Badge label={e.estado} colorMap={ESTADO_COLORS} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
+                  <div style={{ padding:"18px 22px", borderBottom:"1px solid var(--border)" }}>
+                    <span style={{ fontFamily:"Playfair Display,serif", fontSize:15, fontWeight:600, color:"var(--text-primary)" }}>Por Jurisdicción</span>
+                  </div>
+                  <div style={{ padding:20 }}>
+                    {Object.entries(dash.dCount).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([d,c])=>{
+                      const MAP = dark ? DEPTO_COLORS_DARK : DEPTO_COLORS;
+                      const col = MAP[d] || (dark ? DC_DARK : DC_LIGHT);
+                      const max=Math.max(...Object.values(dash.dCount));
+                      return (
+                        <div key={d} style={{ marginBottom:12, cursor:"pointer" }} onClick={()=>{ setView("expedientes"); setExpFilters(f=>({...f,depto:d})); setExpPage(1); }}>
+                          <div style={{ display:"flex", justifyContent:"space-between", marginBottom:5 }}>
+                            <DeptoTag depto={d} dark={dark} />
+                            <span style={{ fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--text-secondary)" }}>{c}</span>
+                          </div>
+                          <div style={{ background:"var(--bg-elevated)", borderRadius:4, height:4 }}>
+                            <div style={{ background:col.dot, height:"100%", width:`${Math.round(c/max*100)}%`, borderRadius:4 }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* RECORDATORIOS PANEL */}
+              <div style={{ marginTop:20, background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
+                <div style={{ padding:"16px 22px", borderBottom:"1px solid var(--border)", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                    <span style={{ fontFamily:"Playfair Display,serif", fontSize:15, fontWeight:600, color:"var(--text-primary)" }}>Recordatorios</span>
+                    {recordatorios.filter(r=>r.fecha<=new Date().toISOString().split("T")[0]).length>0 && (
+                      <span style={{ background:"#dc2626", color:"#fff", borderRadius:10, padding:"2px 8px", fontSize:10, fontWeight:600 }}>
+                        {recordatorios.filter(r=>r.fecha<=new Date().toISOString().split("T")[0]).length} vencidos
+                      </span>
+                    )}
+                  </div>
+                  <button onClick={()=>{ setShowNewRec(true); setNewRecForm({ fecha: new Date().toISOString().split("T")[0] }); }} style={{ ...btnP, padding:"5px 12px", fontSize:12 }}>＋ Nuevo</button>
+                </div>
+                {recordatorios.length===0 ? (
+                  <div style={{ padding:"24px", textAlign:"center", color:"var(--text-muted)", fontSize:13 }}>Sin recordatorios pendientes 🎉</div>
+                ) : (
+                  <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))", gap:0 }}>
+                    {recordatorios.map(r => {
+                      const hoy = new Date().toISOString().split("T")[0];
+                      const vencido = r.fecha < hoy;
+                      const esHoy = r.fecha === hoy;
+                      const bgCard = vencido ? "rgba(220,38,38,0.06)" : esHoy ? "rgba(184,145,46,0.08)" : "transparent";
+                      const borderLeft = vencido ? "3px solid #dc2626" : esHoy ? "3px solid var(--accent)" : "3px solid var(--border)";
+                      return (
+                        <div key={r.id} style={{ padding:"14px 18px", borderBottom:"1px solid var(--border)", background:bgCard, borderLeft, display:"flex", alignItems:"flex-start", gap:12 }}>
+                          <div style={{ flex:1, minWidth:0, cursor: r.expediente_id ? "pointer" : "default" }} onClick={async()=>{
+                            if (!r.expediente_id) return;
+                            const data = await sbGet(`expedientes?id=eq.${r.expediente_id}&select=id,numero,empresa,depto,juzgado,tipo,estado,monto_reclamado,monto_historico,fecha_inicio,periodos,notas,ultima_fecha&limit=1`, token);
+                            if (data && data[0]) { openExp(data[0]); }
+                          }}>
+                            <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:4 }}>
+                              <span style={{ fontFamily:"DM Mono,monospace", fontSize:11, color: vencido?"#dc2626":esHoy?"var(--accent)":"var(--text-muted)", fontWeight:600 }}>
+                                {vencido?"⚠ "+r.fecha:esHoy?"📅 HOY":"📅 "+r.fecha}
+                              </span>
+                              {r.expediente_numero && (
+                                <span style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--accent)", background:"var(--accent-dim)", padding:"2px 7px", borderRadius:4 }}>{r.expediente_numero}</span>
+                              )}
+                            </div>
+                            <div style={{ fontSize:13, color:"var(--text-primary)", lineHeight:1.4 }}>{r.descripcion}</div>
+                          </div>
+                          <div style={{ display:"flex", flexDirection:"column", gap:5, flexShrink:0 }}>
+                            <button onClick={()=>marcarVisto(r.id)} title="Marcar como visto" style={{ background:"rgba(34,197,94,0.12)", color:"#16a34a", border:"1px solid rgba(34,197,94,0.3)", borderRadius:6, padding:"4px 8px", fontSize:11, cursor:"pointer" }}>✓ Listo</button>
+                            <button onClick={()=>deleteRec(r.id)} title="Eliminar" style={{ background:"rgba(220,38,38,0.08)", color:"#dc2626", border:"1px solid rgba(220,38,38,0.2)", borderRadius:6, padding:"4px 8px", fontSize:11, cursor:"pointer" }}>✕</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+            </div>
+          )}
+
+          {/* EXPEDIENTES */}
+          {view==="expedientes" && (
+            <div>
+              <div style={{ display:"flex", gap:10, marginBottom:20, flexWrap:"wrap", alignItems:"center" }}>
+                <select value={expFilters.depto} onChange={e=>{ setExpFilters(f=>({...f,depto:e.target.value})); setExpPage(1); }} style={{ ...inputS, width:"auto", padding:"6px 12px", fontSize:12 }}>
+                  <option value="">Todas las jurisdicciones</option>
+                  {DEPTOS.map(d=><option key={d} value={d}>{d}</option>)}
+                </select>
+                <select value={expFilters.tipo} onChange={e=>{ setExpFilters(f=>({...f,tipo:e.target.value})); setExpPage(1); }} style={{ ...inputS, width:"auto", padding:"6px 12px", fontSize:12 }}>
+                  <option value="">FATSA + OSPSA</option>
+                  {TIPOS.map(t=><option key={t} value={t}>{t}</option>)}
+                </select>
+                <select value={expFilters.estado} onChange={e=>{ setExpFilters(f=>({...f,estado:e.target.value})); setExpPage(1); }} style={{ ...inputS, width:"auto", padding:"6px 12px", fontSize:12 }}>
+                  <option value="">Todos los estados</option>
+                  {ESTADOS.map(s=><option key={s} value={s}>{s}</option>)}
+                </select>
+                {(expFilters.depto||expFilters.tipo||expFilters.estado||expSearch) && (
+                  <button onClick={()=>{ setExpFilters({depto:"",tipo:"",estado:""}); setExpSearch(""); setSearch(""); setExpPage(1); }} style={{ ...btnG, fontSize:12, padding:"6px 12px", color:"var(--accent)", borderColor:"var(--accent)" }}>✕ Limpiar</button>
+                )}
+                <span style={{ marginLeft:"auto", fontSize:12, color:"var(--text-muted)", fontFamily:"DM Mono,monospace" }}>{expTotal.toLocaleString("es-AR")} expedientes</span>
+              </div>
+              <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
+                {expLoading ? <div style={{ padding:40, textAlign:"center", color:"var(--text-muted)" }}>Cargando...</div> : (
+                  <div style={{ overflowX:"auto" }}>
+                    <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                      <thead><tr>{["Nº Expediente","Empresa","Jurisdicción","Juzgado","Tipo","Estado","Monto Reclamado"].map(h=><th key={h} style={thStyle}>{h}</th>)}</tr></thead>
+                      <tbody>
+                        {exps.length===0 ? <tr><td colSpan={7} style={{ padding:40, textAlign:"center", color:"var(--text-muted)" }}>Sin resultados</td></tr> :
+                        exps.map(e=>(
+                          <tr key={e.id} onClick={()=>openExp(e)} style={{ borderBottom:"1px solid var(--border)", cursor:"pointer" }} onMouseEnter={ev=>ev.currentTarget.style.background="var(--bg-row-hover)"} onMouseLeave={ev=>ev.currentTarget.style.background="none"}>
+                            <td style={{ padding:"12px 16px", fontFamily:"DM Mono,monospace", color:"var(--accent)", fontSize:12, whiteSpace:"nowrap" }}>{e.numero}</td>
+                            <td style={{ padding:"12px 16px", color:"var(--text-primary)", maxWidth:200, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{e.empresa}</td>
+                            <td style={{ padding:"12px 16px" }}><DeptoTag depto={e.depto} dark={dark} /></td>
+                            <td style={{ padding:"12px 16px", color:"var(--text-secondary)", fontSize:12, whiteSpace:"nowrap", maxWidth:140, overflow:"hidden", textOverflow:"ellipsis" }}>{e.juzgado||"—"}</td>
+                            <td style={{ padding:"12px 16px" }}><Badge label={e.tipo} colorMap={TIPO_COLORS} /></td>
+                            <td style={{ padding:"12px 16px" }}><Badge label={e.estado} colorMap={ESTADO_COLORS} /></td>
+                            <td style={{ padding:"12px 16px" }}><Fmonto n={e.monto_reclamado} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <Pagination page={expPage} total={expTotal} pageSize={PAGE} onChange={p=>setExpPage(p)} />
+              </div>
+            </div>
+          )}
+
+          {/* ACUERDOS */}
+          {view==="acuerdos" && (
+            <div>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+                <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                  <span style={{ fontSize:12, color:"var(--text-muted)", fontFamily:"DM Mono,monospace" }}>{acuerdoTotal.toLocaleString("es-AR")} acuerdos</span>
+                  <button onClick={()=>setShowArchivados(s=>!s)} style={{ ...btnG, padding:"5px 12px", fontSize:11, color: showArchivados?"var(--accent)":"var(--text-secondary)", borderColor: showArchivados?"var(--accent)":"var(--btn-ghost-border)" }}>
+                    {showArchivados ? "📂 Ver activos" : "🗄 Ver archivados"}
+                  </button>
+                </div>
+                <button onClick={()=>{ setShowNewAcuerdo(true); setCuotasForm(buildCuotasForm(1,"")); }} style={{ ...btnP, padding:"7px 14px", fontSize:13 }}>＋ Nuevo acuerdo</button>
+              </div>
+              <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
+                <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                  <thead><tr>{["Nº Convenio","Contribuyente","Expediente","Tipo","Períodos","Monto Total","Cuotas"].map(h=><th key={h} style={thStyle}>{h}</th>)}</tr></thead>
+                  <tbody>
+                    {acuerdos.length===0
+                      ? <tr><td colSpan={7} style={{ padding:40, textAlign:"center", color:"var(--text-muted)" }}>Sin acuerdos registrados</td></tr>
+                      : acuerdos.map(a=>(
+                        <tr key={a.id} onClick={()=>openAcuerdo(a)} style={{ borderBottom:"1px solid var(--border)", cursor:"pointer" }} onMouseEnter={ev=>ev.currentTarget.style.background="var(--bg-row-hover)"} onMouseLeave={ev=>ev.currentTarget.style.background="none"}>
+                          <td style={{ padding:"12px 16px", fontFamily:"DM Mono,monospace", color:"var(--accent)", fontSize:12 }}>{a.numero_convenio}</td>
+                          <td style={{ padding:"12px 16px", color:"var(--text-primary)" }}>{a.contribuyente_nombre}</td>
+                          <td style={{ padding:"12px 16px", fontFamily:"DM Mono,monospace", fontSize:11, color:"var(--text-secondary)" }}>{a.expediente_numero||"—"}</td>
+                          <td style={{ padding:"12px 16px" }}><span style={{ background: a.tipo==="judicial"?"rgba(59,130,246,0.12)":"rgba(34,197,94,0.12)", color: a.tipo==="judicial"?"#2563eb":"#15803d", padding:"3px 9px", borderRadius:4, fontSize:11, fontWeight:500 }}>{a.tipo}</span></td>
+                          <td style={{ padding:"12px 16px", color:"var(--text-secondary)", fontSize:12 }}>{a.periodos||"—"}</td>
+                          <td style={{ padding:"12px 16px" }}><Fmonto n={a.monto_total} /></td>
+                          <td style={{ padding:"12px 16px", fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--text-secondary)" }}>{a.cantidad_cuotas} cuota{a.cantidad_cuotas!==1?"s":""}</td>
+                        </tr>
+                      ))
+                    }
+                  </tbody>
+                </table>
+                <Pagination page={acuerdoPage} total={acuerdoTotal} pageSize={PAGE} onChange={p=>setAcuerdoPage(p)} />
+              </div>
+            </div>
+          )}
+
+          {/* CONTRIBUYENTES */}
+          {view==="contribuyentes" && (
+            <div>
+              <div style={{ display:"flex", justifyContent:"flex-end", marginBottom:16 }}>
+                <span style={{ fontSize:12, color:"var(--text-muted)", fontFamily:"DM Mono,monospace" }}>{contTotal.toLocaleString("es-AR")} contribuyentes</span>
+              </div>
+              <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
+                {contLoading ? <div style={{ padding:40, textAlign:"center", color:"var(--text-muted)" }}>Cargando...</div> : (
+                  <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                    <thead><tr>{["Nombre / Empresa","CUIT","Domicilio"].map(h=><th key={h} style={thStyle}>{h}</th>)}</tr></thead>
+                    <tbody>
+                      {conts.map(c=>(
+                        <tr key={c.id} onClick={()=>openCont(c)} style={{ borderBottom:"1px solid var(--border)", cursor:"pointer" }} onMouseEnter={ev=>ev.currentTarget.style.background="var(--bg-row-hover)"} onMouseLeave={ev=>ev.currentTarget.style.background="none"}>
+                          <td style={{ padding:"12px 20px", color:"var(--text-primary)" }}>{c.nombre}</td>
+                          <td style={{ padding:"12px 20px", fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--text-secondary)" }}>{c.cuit||"—"}</td>
+                          <td style={{ padding:"12px 20px", color:"var(--text-muted)" }}>{c.domicilio||"—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <Pagination page={contPage} total={contTotal} pageSize={PAGE} onChange={p=>setContPage(p)} />
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* MODAL EXP DETALLE */}
+      <Modal open={!!selectedExp} onClose={()=>{ setSelectedExp(null); setEditingExp(false); }} title={editingExp?"Editar Expediente":selectedExp?.numero} width={750}>
+        {selectedExp && !editingExp && (
+          <div>
+            <div style={{ background:"var(--accent-dim)", border:"1px solid var(--accent-border)", borderRadius:8, padding:16, marginBottom:20 }}>
+              <div style={{ fontSize:11, color:"var(--text-muted)", marginBottom:4, fontFamily:"DM Mono,monospace", letterSpacing:"0.1em", textTransform:"uppercase" }}>Monto Reclamado</div>
+              <div style={{ fontFamily:"Playfair Display,serif", fontSize:26, color:"var(--accent)" }}>{selectedExp.monto_reclamado?"ARS "+parseFloat(selectedExp.monto_reclamado).toLocaleString("es-AR",{minimumFractionDigits:2}):"—"}</div>
+            </div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, marginBottom:20 }}>
+              {[["Empresa",selectedExp.empresa],["Monto Histórico",selectedExp.monto_historico?"ARS "+parseFloat(selectedExp.monto_historico).toLocaleString("es-AR",{minimumFractionDigits:2}):"—"],["Fecha de Inicio",selectedExp.fecha_inicio||"—"],["Períodos",selectedExp.periodos||"—"],["Juzgado",selectedExp.juzgado||"—"],["Última Fecha",selectedExp.ultima_fecha||"—"]].map(([l,v])=>(
+                <div key={l}><div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:4 }}>{l}</div><div style={{ fontSize:14, color:"var(--text-primary)" }}>{v}</div></div>
+              ))}
+              <div><div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:4 }}>Jurisdicción</div><DeptoTag depto={selectedExp.depto} dark={dark} /></div>
+              <div><div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:4 }}>Estado</div><Badge label={selectedExp.estado} colorMap={ESTADO_COLORS} /></div>
+              <div><div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:4 }}>Tipo</div><Badge label={selectedExp.tipo} colorMap={TIPO_COLORS} /></div>
+            </div>
+            <div style={{ marginBottom:20 }}>
+              <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:8 }}>Seguimiento</div>
+              <div style={{ background:"var(--bg-elevated)", borderRadius:8, padding:14, fontSize:12.5, color:"var(--text-secondary)", lineHeight:1.7, whiteSpace:"pre-wrap", maxHeight:220, overflowY:"auto" }}>{selectedExp.notas||"Sin notas."}</div>
+            </div>
+            {/* ACUERDOS DEL EXPEDIENTE */}
+            {expAcuerdos.length > 0 && (
+              <div style={{ marginBottom:20 }}>
+                <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:10 }}>Acuerdos vinculados</div>
+                <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
+                  {expAcuerdos.map(a=>(
+                    <div key={a.id} onClick={()=>openAcuerdo(a)} style={{ background:"var(--bg-elevated)", border:"1px solid var(--border)", borderRadius:7, padding:"11px 14px", cursor:"pointer" }} onMouseEnter={ev=>ev.currentTarget.style.borderColor="var(--accent)"} onMouseLeave={ev=>ev.currentTarget.style.borderColor="var(--border)"}>
+                      <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:4 }}>
+                        <span style={{ fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--accent)" }}>{a.numero_convenio}</span>
+                        <span style={{ background:"rgba(59,130,246,0.12)", color:"#2563eb", padding:"2px 8px", borderRadius:4, fontSize:10, fontWeight:500 }}>judicial</span>
+                      </div>
+                      <div style={{ display:"flex", gap:12, flexWrap:"wrap", alignItems:"center" }}>
+                        {a.periodos && <span style={{ fontSize:11, color:"var(--text-muted)" }}>{a.periodos}</span>}
+                        {a.monto_total && <Fmonto n={a.monto_total} />}
+                        <span style={{ fontSize:11, color:"var(--text-muted)" }}>{a.cantidad_cuotas} cuota{a.cantidad_cuotas!==1?"s":""}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* RECORDATORIOS DEL EXPEDIENTE */}
+            {(() => {
+              const expRecs = expRecordatorios;
+              const hoy = new Date().toISOString().split("T")[0];
+              return (
+                <div style={{ marginBottom:20 }}>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:10 }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                      <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase" }}>Recordatorios</div>
+                      {expRecs.filter(r=>r.fecha<=hoy).length>0 && (
+                        <span style={{ background:"#dc2626", color:"#fff", borderRadius:10, padding:"1px 7px", fontSize:10, fontWeight:700 }}>{expRecs.filter(r=>r.fecha<=hoy).length}</span>
+                      )}
+                    </div>
+                    <button onClick={()=>{ setShowNewRec(true); setNewRecForm({ fecha: hoy }); }} style={{ ...btnG, padding:"4px 10px", fontSize:11 }}>🔔 + Recordatorio</button>
+                  </div>
+                  {expRecs.length===0 ? (
+                    <div style={{ background:"var(--bg-elevated)", borderRadius:8, padding:"12px 14px", fontSize:12, color:"var(--text-muted)", textAlign:"center" }}>Sin recordatorios para esta causa</div>
+                  ) : (
+                    <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+                      {expRecs.map(r => {
+                        const vencido = !r.visto && r.fecha < hoy;
+                        const esHoy = !r.visto && r.fecha === hoy;
+                        const borderLeft = r.visto ? "3px solid var(--border)" : vencido ? "3px solid #dc2626" : esHoy ? "3px solid var(--accent)" : "3px solid var(--border)";
+                        const bg = r.visto ? "transparent" : vencido ? "rgba(220,38,38,0.06)" : esHoy ? "var(--accent-dim)" : "var(--bg-elevated)";
+                        return (
+                          <div key={r.id} style={{ display:"flex", alignItems:"flex-start", gap:10, background:bg, borderRadius:8, padding:"10px 12px", borderLeft, opacity: r.visto ? 0.5 : 1 }}>
+                            <div style={{ flex:1, minWidth:0 }}>
+                              <div style={{ fontFamily:"DM Mono,monospace", fontSize:11, color: r.visto ? "var(--text-muted)" : vencido?"#dc2626":esHoy?"var(--accent)":"var(--text-muted)", fontWeight:600, marginBottom:3 }}>
+                                {r.visto ? "✓ "+r.fecha : vencido?"⚠ "+r.fecha : esHoy?"📅 HOY" : "📅 "+r.fecha}
+                              </div>
+                              <div style={{ fontSize:12.5, color:"var(--text-primary)", lineHeight:1.4, textDecoration: r.visto ? "line-through" : "none" }}>{r.descripcion}</div>
+                            </div>
+                            <div style={{ display:"flex", gap:5, flexShrink:0 }}>
+                              {!r.visto && <button onClick={()=>marcarVisto(r.id)} title="Listo" style={{ background:"rgba(34,197,94,0.12)", color:"#16a34a", border:"1px solid rgba(34,197,94,0.3)", borderRadius:6, padding:"3px 8px", fontSize:11, cursor:"pointer" }}>✓</button>}
+                              <button onClick={()=>deleteRec(r.id)} title="Eliminar" style={{ background:"rgba(220,38,38,0.08)", color:"#dc2626", border:"1px solid rgba(220,38,38,0.2)", borderRadius:6, padding:"3px 8px", fontSize:11, cursor:"pointer" }}>✕</button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+            <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+              <button onClick={deleteExp} style={btnD}>Eliminar</button>
+              <button onClick={()=>setEditingExp(true)} style={btnP}>✏ Editar</button>
+            </div>
+          </div>
+        )}
+        {selectedExp && editingExp && (
+          <div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:14 }}>
+              <Field label="Número *"><input value={expForm.numero||""} onChange={e=>setExpForm(f=>({...f,numero:e.target.value}))} style={inputS} /></Field>
+              <Field label="Jurisdicción"><select value={expForm.depto||""} onChange={e=>setExpForm(f=>({...f,depto:e.target.value}))} style={inputS}><option value="">—</option>{DEPTOS.map(d=><option key={d}>{d}</option>)}</select></Field>
+              <Field label="Juzgado"><input value={expForm.juzgado||""} onChange={e=>setExpForm(f=>({...f,juzgado:e.target.value}))} style={inputS} /></Field>
+            </div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <Field label="Tipo"><select value={expForm.tipo||""} onChange={e=>setExpForm(f=>({...f,tipo:e.target.value}))} style={inputS}><option value="">—</option>{TIPOS.map(t=><option key={t}>{t}</option>)}</select></Field>
+              <Field label="Estado"><select value={expForm.estado||""} onChange={e=>setExpForm(f=>({...f,estado:e.target.value}))} style={inputS}><option value="">—</option>{ESTADOS.map(s=><option key={s}>{s}</option>)}</select></Field>
+              <Field label="Monto Reclamado"><input type="number" value={expForm.monto_reclamado||""} onChange={e=>setExpForm(f=>({...f,monto_reclamado:e.target.value}))} style={inputS} /></Field>
+              <Field label="Monto Histórico"><input type="number" value={expForm.monto_historico||""} onChange={e=>setExpForm(f=>({...f,monto_historico:e.target.value}))} style={inputS} /></Field>
+              <Field label="Fecha de Inicio"><input type="date" value={expForm.fecha_inicio||""} onChange={e=>setExpForm(f=>({...f,fecha_inicio:e.target.value}))} style={inputS} /></Field>
+              <Field label="Períodos"><input value={expForm.periodos||""} onChange={e=>setExpForm(f=>({...f,periodos:e.target.value}))} style={inputS} /></Field>
+            </div>
+            <Field label="Empresa Demandada">
+              <select value={expForm.empresa||""} onChange={e=>setExpForm(f=>({...f,empresa:e.target.value}))} style={{ ...inputS, marginBottom:14 }}
+                onClick={async()=>{ if(contOptions.length===0) await loadContOptions(); }}>
+                <option value="">Seleccionar contribuyente...</option>
+                {contOptions.length===0 && expForm.empresa && <option value={expForm.empresa}>{expForm.empresa}</option>}
+                {contOptions.map(n=><option key={n} value={n}>{n}</option>)}
+              </select>
+            </Field>
+            <Field label="Seguimiento / Notas"><textarea value={expForm.notas||""} onChange={e=>setExpForm(f=>({...f,notas:e.target.value}))} rows={6} style={{ ...inputS, resize:"vertical", marginBottom:14 }} /></Field>
+            <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+              <button onClick={()=>setEditingExp(false)} style={btnG}>Cancelar</button>
+              <button onClick={saveExp} style={btnP}>Guardar cambios</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* MODAL CONTRIBUYENTE */}
+      <Modal open={!!selectedCont} onClose={()=>{ setSelectedCont(null); setEditingCont(false); }} title={editingCont?"Editar Contribuyente":selectedCont?.nombre} width={680}>
+        {selectedCont && !editingCont && (
+          <div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, marginBottom:20 }}>
+              {[["CUIT",selectedCont.cuit],["Domicilio",selectedCont.domicilio],["Teléfono",selectedCont.telefono],["Email",selectedCont.email]].map(([l,v])=>(
+                <div key={l}><div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:4 }}>{l}</div><div style={{ fontSize:14, color:"var(--text-primary)" }}>{v||"—"}</div></div>
+              ))}
+            </div>
+            <div>
+              <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:10 }}>Expedientes vinculados ({contExps.length})</div>
+              <div style={{ display:"flex", flexDirection:"column", gap:8, maxHeight:300, overflowY:"auto" }}>
+                {contExps.length===0 ? <div style={{ color:"var(--text-muted)", fontSize:13 }}>Sin expedientes</div> : contExps.map(e=>(
+                  <div key={e.numero} onClick={()=>{ setSelectedCont(null); openExp(e); setView("expedientes"); }} style={{ background:"var(--bg-elevated)", border:"1px solid var(--border)", borderRadius:7, padding:"11px 14px", cursor:"pointer" }} onMouseEnter={ev=>ev.currentTarget.style.borderColor="var(--accent)"} onMouseLeave={ev=>ev.currentTarget.style.borderColor="var(--border)"}>
+                    <div style={{ fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--accent)", marginBottom:4 }}>{e.numero}</div>
+                    <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}><DeptoTag depto={e.depto} dark={dark} /><Badge label={e.tipo} colorMap={TIPO_COLORS} /><Badge label={e.estado} colorMap={ESTADO_COLORS} />{e.monto_reclamado&&<Fmonto n={e.monto_reclamado} />}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div style={{ marginTop:20 }}>
+              <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:10 }}>Acuerdos ({contAcuerdos.length})</div>
+              <div style={{ display:"flex", flexDirection:"column", gap:8, maxHeight:200, overflowY:"auto" }}>
+                {contAcuerdos.length===0
+                  ? <div style={{ color:"var(--text-muted)", fontSize:13 }}>Sin acuerdos activos</div>
+                  : contAcuerdos.map(a=>(
+                  <div key={a.id} onClick={()=>{ openAcuerdo(a); }} style={{ background:"var(--bg-elevated)", border:"1px solid var(--border)", borderRadius:7, padding:"11px 14px", cursor:"pointer" }} onMouseEnter={ev=>ev.currentTarget.style.borderColor="var(--accent)"} onMouseLeave={ev=>ev.currentTarget.style.borderColor="var(--border)"}>
+                    <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:4 }}>
+                      <span style={{ fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--accent)" }}>{a.numero_convenio}</span>
+                      <span style={{ background: a.tipo==="judicial"?"rgba(59,130,246,0.12)":"rgba(34,197,94,0.12)", color: a.tipo==="judicial"?"#2563eb":"#15803d", padding:"2px 8px", borderRadius:4, fontSize:10, fontWeight:500 }}>{a.tipo}</span>
+                    </div>
+                    <div style={{ display:"flex", gap:12, flexWrap:"wrap", alignItems:"center" }}>
+                      {a.periodos && <span style={{ fontSize:11, color:"var(--text-muted)" }}>{a.periodos}</span>}
+                      {a.monto_total && <Fmonto n={a.monto_total} />}
+                      <span style={{ fontSize:11, color:"var(--text-muted)" }}>{a.cantidad_cuotas} cuota{a.cantidad_cuotas!==1?"s":""}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div style={{ display:"flex", gap:10, justifyContent:"flex-end", marginTop:20 }}>
+              <button onClick={deleteCont} style={btnD}>Eliminar</button>
+              <button onClick={()=>setEditingCont(true)} style={btnP}>✏ Editar</button>
+            </div>
+          </div>
+        )}
+        {selectedCont && editingCont && (
+          <div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <Field label="Nombre *"><input value={contForm.nombre||""} onChange={e=>setContForm(f=>({...f,nombre:e.target.value}))} style={inputS} /></Field>
+              <Field label="CUIT *"><input value={contForm.cuit||""} onChange={e=>setContForm(f=>({...f,cuit:e.target.value}))} style={inputS} /></Field>
+            </div>
+            <Field label="Domicilio"><input value={contForm.domicilio||""} onChange={e=>setContForm(f=>({...f,domicilio:e.target.value}))} style={{ ...inputS, marginBottom:14 }} /></Field>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:20 }}>
+              <Field label="Teléfono"><input value={contForm.telefono||""} onChange={e=>setContForm(f=>({...f,telefono:e.target.value}))} style={inputS} /></Field>
+              <Field label="Email"><input value={contForm.email||""} onChange={e=>setContForm(f=>({...f,email:e.target.value}))} style={inputS} /></Field>
+            </div>
+            <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+              <button onClick={()=>setEditingCont(false)} style={btnG}>Cancelar</button>
+              <button onClick={saveCont} style={btnP}>Guardar cambios</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* MODAL NUEVO EXP */}
+      <Modal open={showNewExp} onClose={()=>{ setShowNewExp(false); setNewExpForm({}); }} title="Nuevo Expediente" width={720}>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:14 }}>
+          <Field label="Número *"><input value={newExpForm.numero||""} onChange={e=>setNewExpForm(f=>({...f,numero:e.target.value}))} style={inputS} placeholder="Ej: 8917/26" /></Field>
+          <Field label="Jurisdicción *"><select value={newExpForm.depto||""} onChange={e=>setNewExpForm(f=>({...f,depto:e.target.value}))} style={inputS}><option value="">Seleccionar...</option>{DEPTOS.map(d=><option key={d}>{d}</option>)}</select></Field>
+          <Field label="Juzgado"><input value={newExpForm.juzgado||""} onChange={e=>setNewExpForm(f=>({...f,juzgado:e.target.value}))} style={inputS} /></Field>
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+          <Field label="Tipo *"><select value={newExpForm.tipo||""} onChange={e=>setNewExpForm(f=>({...f,tipo:e.target.value}))} style={inputS}><option value="">—</option>{TIPOS.map(t=><option key={t}>{t}</option>)}</select></Field>
+          <Field label="Estado"><select value={newExpForm.estado||""} onChange={e=>setNewExpForm(f=>({...f,estado:e.target.value}))} style={inputS}><option value="">—</option>{ESTADOS.map(s=><option key={s}>{s}</option>)}</select></Field>
+        </div>
+        <Field label="Empresa Demandada *">
+          <select value={newExpForm.empresa||""} onChange={e=>setNewExpForm(f=>({...f,empresa:e.target.value}))} style={{ ...inputS, marginBottom:14 }}>
+            <option value="">Seleccionar contribuyente...</option>
+            {contOptions.map(n=><option key={n} value={n}>{n}</option>)}
+          </select>
+        </Field>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:14 }}>
+          <Field label="Monto Reclamado"><input type="number" value={newExpForm.monto_reclamado||""} onChange={e=>setNewExpForm(f=>({...f,monto_reclamado:e.target.value}))} style={inputS} /></Field>
+          <Field label="Monto Histórico"><input type="number" value={newExpForm.monto_historico||""} onChange={e=>setNewExpForm(f=>({...f,monto_historico:e.target.value}))} style={inputS} /></Field>
+          <Field label="Fecha Inicio"><input type="date" value={newExpForm.fecha_inicio||""} onChange={e=>setNewExpForm(f=>({...f,fecha_inicio:e.target.value}))} style={inputS} /></Field>
+        </div>
+        <Field label="Períodos"><input value={newExpForm.periodos||""} onChange={e=>setNewExpForm(f=>({...f,periodos:e.target.value}))} style={{ ...inputS, marginBottom:14 }} placeholder="Ej: 5/24 a 5/25" /></Field>
+        <Field label="Seguimiento / Notas"><textarea value={newExpForm.notas||""} onChange={e=>setNewExpForm(f=>({...f,notas:e.target.value}))} rows={4} style={{ ...inputS, resize:"vertical", marginBottom:20 }} /></Field>
+        <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+          <button onClick={()=>{ setShowNewExp(false); setNewExpForm({}); }} style={btnG}>Cancelar</button>
+          <button onClick={createExp} style={btnP}>Crear Expediente</button>
+        </div>
+      </Modal>
+
+      {/* MODAL NUEVO CONT */}
+      <Modal open={showNewCont} onClose={()=>{ setShowNewCont(false); setNewContForm({}); }} title="Nuevo Contribuyente" width={580}>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+          <Field label="Nombre *"><input value={newContForm.nombre||""} onChange={e=>setNewContForm(f=>({...f,nombre:e.target.value}))} style={inputS} /></Field>
+          <Field label="CUIT *"><input value={newContForm.cuit||""} onChange={e=>setNewContForm(f=>({...f,cuit:e.target.value}))} style={inputS} placeholder="30-70795906-8" /></Field>
+        </div>
+        <Field label="Domicilio"><input value={newContForm.domicilio||""} onChange={e=>setNewContForm(f=>({...f,domicilio:e.target.value}))} style={{ ...inputS, marginBottom:14 }} /></Field>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:20 }}>
+          <Field label="Teléfono"><input value={newContForm.telefono||""} onChange={e=>setNewContForm(f=>({...f,telefono:e.target.value}))} style={inputS} /></Field>
+          <Field label="Email"><input value={newContForm.email||""} onChange={e=>setNewContForm(f=>({...f,email:e.target.value}))} style={inputS} /></Field>
+        </div>
+        <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+          <button onClick={()=>{ setShowNewCont(false); setNewContForm({}); }} style={btnG}>Cancelar</button>
+          <button onClick={createCont} style={btnP}>Crear Contribuyente</button>
+        </div>
+      </Modal>
+
+      {/* MODAL NUEVO RECORDATORIO */}
+      <Modal open={showNewRec} onClose={()=>{ setShowNewRec(false); setNewRecForm({}); }} title="Nuevo Recordatorio" width={480}>
+        {selectedExp && (
+          <div style={{ background:"var(--accent-dim)", border:"1px solid var(--accent-border)", borderRadius:7, padding:"10px 14px", marginBottom:16, fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--accent)" }}>
+            Expediente: {selectedExp.numero} — {selectedExp.empresa}
+          </div>
+        )}
+        <div style={{ marginBottom:14 }}>
+          <Field label="Fecha *">
+            <input type="date" value={newRecForm.fecha||""} onChange={e=>setNewRecForm(f=>({...f,fecha:e.target.value}))} style={inputS} />
+          </Field>
+        </div>
+        <div style={{ marginBottom:20 }}>
+          <Field label="Descripción *">
+            <textarea value={newRecForm.descripcion||""} onChange={e=>setNewRecForm(f=>({...f,descripcion:e.target.value}))} rows={3} placeholder="Ej: Presentar escrito de apelación, Audiencia de conciliación..." style={{ ...inputS, resize:"vertical" }} />
+          </Field>
+        </div>
+        <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+          <button onClick={()=>{ setShowNewRec(false); setNewRecForm({}); }} style={btnG}>Cancelar</button>
+          <button onClick={createRec} style={btnP}>Guardar recordatorio</button>
+        </div>
+      </Modal>
+
+      {/* MODAL DETALLE ACUERDO */}
+      <Modal open={!!selectedAcuerdo} onClose={()=>{ setSelectedAcuerdo(null); setCuotas([]); setEditingAcuerdo(false); }} title={editingAcuerdo ? "Editar Acuerdo" : (selectedAcuerdo?.numero_convenio||"Acuerdo")} width={720}>
+        {selectedAcuerdo && !editingAcuerdo && (
+          <div>
+            {selectedAcuerdo.archivado && (
+              <div style={{ background:"rgba(100,100,120,0.12)", border:"1px solid var(--border)", borderRadius:7, padding:"8px 14px", marginBottom:16, fontSize:12, color:"var(--text-muted)", display:"flex", alignItems:"center", gap:8 }}>
+                🗄 Este acuerdo está archivado
+              </div>
+            )}
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:20 }}>
+              {[["Contribuyente",selectedAcuerdo.contribuyente_nombre],["Expediente",selectedAcuerdo.expediente_numero||"Extrajudicial"],["Períodos",selectedAcuerdo.periodos||"—"]].map(([l,v])=>(
+                <div key={l}><div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:4 }}>{l}</div><div style={{ fontSize:14, color:"var(--text-primary)" }}>{v}</div></div>
+              ))}
+            </div>
+            <div style={{ background:"var(--accent-dim)", border:"1px solid var(--accent-border)", borderRadius:8, padding:"14px 18px", marginBottom:20, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+              <div>
+                <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", textTransform:"uppercase", marginBottom:4 }}>Monto Total</div>
+                <div style={{ fontFamily:"Playfair Display,serif", fontSize:24, color:"var(--accent)" }}>{selectedAcuerdo.monto_total?"ARS "+parseFloat(selectedAcuerdo.monto_total).toLocaleString("es-AR",{minimumFractionDigits:2}):"—"}</div>
+              </div>
+              <div style={{ textAlign:"right" }}>
+                <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", textTransform:"uppercase", marginBottom:4 }}>Progreso</div>
+                <div style={{ fontSize:18, fontWeight:600, color:"var(--text-primary)" }}>{cuotas.filter(c=>c.pagado).length}/{cuotas.length} cuotas</div>
+                <div style={{ background:"var(--bg-elevated)", borderRadius:4, height:6, marginTop:6, width:120 }}>
+                  <div style={{ background:"var(--accent)", height:"100%", borderRadius:4, width: cuotas.length ? `${Math.round(cuotas.filter(c=>c.pagado).length/cuotas.length*100)}%` : "0%" }} />
+                </div>
+              </div>
+            </div>
+            {selectedAcuerdo.notas && (
+              <div style={{ marginBottom:20 }}>
+                <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:8 }}>Notas</div>
+                <div style={{ background:"var(--bg-elevated)", borderRadius:8, padding:14, fontSize:12.5, color:"var(--text-secondary)", lineHeight:1.7, whiteSpace:"pre-wrap" }}>{selectedAcuerdo.notas}</div>
+              </div>
+            )}
+            <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:12 }}>Cuotas</div>
+            <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(200px,1fr))", gap:10, marginBottom:20 }}>
+              {cuotas.map(c => {
+                const hoy = new Date().toISOString().split("T")[0];
+                const vencida = !c.pagado && c.vencimiento < hoy;
+                const esHoy = !c.pagado && c.vencimiento === hoy;
+                const bg = c.pagado ? "rgba(34,197,94,0.08)" : vencida ? "rgba(220,38,38,0.08)" : esHoy ? "var(--accent-dim)" : "var(--bg-elevated)";
+                const border = c.pagado ? "1.5px solid rgba(34,197,94,0.4)" : vencida ? "1.5px solid rgba(220,38,38,0.4)" : esHoy ? "1.5px solid var(--accent)" : "1px solid var(--border)";
+                return (
+                  <div key={c.id} onClick={()=>toggleCuota(c)} style={{ background:bg, border, borderRadius:8, padding:"12px 14px", cursor:"pointer", transition:"all 0.15s", userSelect:"none" }}
+                    onMouseEnter={ev=>ev.currentTarget.style.opacity="0.8"} onMouseLeave={ev=>ev.currentTarget.style.opacity="1"}>
+                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
+                      <span style={{ fontFamily:"DM Mono,monospace", fontSize:11, fontWeight:600, color: c.pagado?"#16a34a":vencida?"#dc2626":esHoy?"var(--accent)":"var(--text-secondary)" }}>Cuota {c.numero}</span>
+                      <span style={{ fontSize:16 }}>{c.pagado?"✅":vencida?"⚠️":esHoy?"📅":"⬜"}</span>
+                    </div>
+                    <div style={{ fontFamily:"DM Mono,monospace", fontSize:13, fontWeight:600, color:"var(--text-primary)", marginBottom:4 }}>
+                      ARS {parseFloat(c.monto).toLocaleString("es-AR",{minimumFractionDigits:2})}
+                    </div>
+                    <div style={{ fontSize:11, color:"var(--text-muted)" }}>Vence: {c.vencimiento}</div>
+                    {c.pagado && c.fecha_pago && <div style={{ fontSize:11, color:"#16a34a", marginTop:2 }}>Pagado: {c.fecha_pago}</div>}
+                  </div>
+                );
+              })}
+            </div>
+            <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+              <button onClick={deleteAcuerdo} style={btnD}>Eliminar</button>
+              <button onClick={archivarAcuerdo} style={{ ...btnG, color: selectedAcuerdo.archivado?"#16a34a":"var(--text-secondary)" }}>
+                {selectedAcuerdo.archivado ? "📂 Desarchivar" : "🗄 Archivar"}
+              </button>
+              <button onClick={()=>setEditingAcuerdo(true)} style={btnP}>✏ Editar</button>
+            </div>
+          </div>
+        )}
+        {selectedAcuerdo && editingAcuerdo && (
+          <div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <Field label="Nº Convenio *"><input value={acuerdoForm.numero_convenio||""} onChange={e=>setAcuerdoForm(f=>({...f,numero_convenio:e.target.value}))} style={inputS} /></Field>
+              <Field label="Tipo">
+                <select value={acuerdoForm.tipo||"extrajudicial"} onChange={e=>setAcuerdoForm(f=>({...f,tipo:e.target.value}))} style={inputS}>
+                  <option value="extrajudicial">Extrajudicial</option>
+                  <option value="judicial">Judicial</option>
+                </select>
+              </Field>
+            </div>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+              <Field label="Períodos"><input value={acuerdoForm.periodos||""} onChange={e=>setAcuerdoForm(f=>({...f,periodos:e.target.value}))} style={inputS} /></Field>
+              <Field label="Monto Total">
+                <div style={{ display:"flex", alignItems:"center", border:"1px solid var(--border)", borderRadius:7, overflow:"hidden", background:"var(--bg-input)" }}>
+                  <span style={{ padding:"0 10px", color:"var(--text-muted)", fontFamily:"DM Mono,monospace", fontSize:13, borderRight:"1px solid var(--border)", background:"var(--bg-elevated)", alignSelf:"stretch", display:"flex", alignItems:"center" }}>$</span>
+                  <input type="number" value={acuerdoForm.monto_total||""} onChange={e=>setAcuerdoForm(f=>({...f,monto_total:e.target.value}))} style={{ ...inputS, border:"none", borderRadius:0, flex:1 }} />
+                </div>
+              </Field>
+            </div>
+            {acuerdoForm.tipo==="judicial" && (
+              <Field label="Nº Expediente vinculado">
+                <input value={acuerdoForm.expediente_numero||""} onChange={e=>setAcuerdoForm(f=>({...f,expediente_numero:e.target.value}))} style={{ ...inputS, marginBottom:14 }} placeholder="Ej: 22134/2023" />
+              </Field>
+            )}
+            <Field label="Notas"><textarea value={acuerdoForm.notas||""} onChange={e=>setAcuerdoForm(f=>({...f,notas:e.target.value}))} rows={3} style={{ ...inputS, resize:"vertical", marginBottom:20 }} /></Field>
+            <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+              <button onClick={()=>setEditingAcuerdo(false)} style={btnG}>Cancelar</button>
+              <button onClick={saveAcuerdo} style={btnP}>Guardar cambios</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* MODAL NUEVO ACUERDO */}
+      <Modal open={showNewAcuerdo} onClose={()=>{ setShowNewAcuerdo(false); setNewAcuerdoForm({tipo:"extrajudicial",cantidad_cuotas:1}); setCuotasForm([]); }} title="Nuevo Acuerdo" width={780}>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:14 }}>
+          <Field label="Nº Convenio *"><input value={newAcuerdoForm.numero_convenio||""} onChange={e=>setNewAcuerdoForm(f=>({...f,numero_convenio:e.target.value}))} style={inputS} placeholder="Ej: CONV-2026-001" /></Field>
+          <Field label="Tipo">
+            <select value={newAcuerdoForm.tipo||"extrajudicial"} onChange={e=>setNewAcuerdoForm(f=>({...f,tipo:e.target.value,expediente_id:null,expediente_numero:null}))} style={inputS}>
+              <option value="extrajudicial">Extrajudicial</option>
+              <option value="judicial">Judicial</option>
+            </select>
+          </Field>
+          <Field label="Períodos"><input value={newAcuerdoForm.periodos||""} onChange={e=>setNewAcuerdoForm(f=>({...f,periodos:e.target.value}))} style={inputS} placeholder="Ej: 01/2024 a 12/2025" /></Field>
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
+          <Field label="Contribuyente *">
+            <select value={newAcuerdoForm.contribuyente_nombre||""} onChange={async e=>{ const v=e.target.value; setNewAcuerdoForm(f=>({...f,contribuyente_nombre:v,expediente_id:null,expediente_numero:null})); await loadExpParaAcuerdo(v); }} style={inputS}
+              onClick={async()=>{ if(contOptions.length===0) await loadContOptions(); }}>
+              <option value="">Seleccionar...</option>
+              {contOptions.map(n=><option key={n} value={n}>{n}</option>)}
+            </select>
+          </Field>
+          {newAcuerdoForm.tipo==="judicial" && (
+            <Field label="Expediente vinculado">
+              <select value={newAcuerdoForm.expediente_id||""} onChange={e=>{ const opt=acuerdoExpOptions.find(x=>x.id===e.target.value); setNewAcuerdoForm(f=>({...f,expediente_id:e.target.value,expediente_numero:opt?.numero||null})); }} style={inputS}>
+                <option value="">Seleccionar expediente...</option>
+                {acuerdoExpOptions.map(e=><option key={e.id} value={e.id}>{e.numero}</option>)}
+              </select>
+            </Field>
+          )}
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:20 }}>
+          <Field label="Monto total del acuerdo">
+            <div style={{ display:"flex", alignItems:"center", border:"1px solid var(--border)", borderRadius:7, overflow:"hidden", background:"var(--bg-input)" }}>
+              <span style={{ padding:"0 10px", color:"var(--text-muted)", fontFamily:"DM Mono,monospace", fontSize:13, borderRight:"1px solid var(--border)", background:"var(--bg-elevated)", alignSelf:"stretch", display:"flex", alignItems:"center" }}>$</span>
+              <input type="number" value={newAcuerdoForm.monto_total||""} onChange={e=>{ setNewAcuerdoForm(f=>({...f,monto_total:e.target.value})); if(cuotasForm.length>0) setCuotasForm(prev=>buildCuotasForm(prev.length, e.target.value)); }} style={{ ...inputS, border:"none", borderRadius:0, flex:1 }} placeholder="0.00" />
+            </div>
+          </Field>
+          <Field label="Cantidad de cuotas">
+            <input type="number" min="1" max="120" value={newAcuerdoForm.cantidad_cuotas||1} onChange={e=>{ const n=parseInt(e.target.value)||1; setNewAcuerdoForm(f=>({...f,cantidad_cuotas:n})); setCuotasForm(buildCuotasForm(n, newAcuerdoForm.monto_total)); }} style={{ ...inputS, MozAppearance:"textfield", WebkitAppearance:"none" }} />
+          </Field>
+        </div>
+
+        {cuotasForm.length > 0 && (
+          <div style={{ marginBottom:20 }}>
+            <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:10 }}>Detalle de cuotas</div>
+            <div style={{ maxHeight:280, overflowY:"auto", display:"flex", flexDirection:"column", gap:8 }}>
+              {cuotasForm.map((c,i)=>(
+                <div key={i} style={{ display:"grid", gridTemplateColumns:"60px 1fr 1fr", gap:10, alignItems:"end", background:"var(--bg-elevated)", borderRadius:7, padding:"10px 12px" }}>
+                  <span style={{ fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--text-muted)", fontWeight:600, paddingBottom:8 }}>C{c.numero}</span>
+                  <Field label="Monto">
+                    <div style={{ display:"flex", alignItems:"center", border:"1px solid var(--border)", borderRadius:7, overflow:"hidden", background:"var(--bg-input)" }}>
+                      <span style={{ padding:"0 8px", color:"var(--text-muted)", fontFamily:"DM Mono,monospace", fontSize:12, borderRight:"1px solid var(--border)", background:"var(--bg-elevated)", alignSelf:"stretch", display:"flex", alignItems:"center" }}>$</span>
+                      <input type="number" value={c.monto||""} onChange={e=>setCuotasForm(prev=>prev.map((x,j)=>j===i?{...x,monto:e.target.value}:x))} style={{ ...inputS, border:"none", borderRadius:0, padding:"6px 8px", fontSize:12, flex:1, MozAppearance:"textfield", WebkitAppearance:"none" }} placeholder="0.00" />
+                    </div>
+                  </Field>
+                  <Field label="Vencimiento">
+                    <input type="date" value={c.vencimiento||""} onChange={e=>setCuotasForm(prev=>prev.map((x,j)=>j===i?{...x,vencimiento:e.target.value}:x))} style={{ ...inputS, padding:"6px 10px", fontSize:12 }} />
+                  </Field>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <Field label="Notas"><textarea value={newAcuerdoForm.notas||""} onChange={e=>setNewAcuerdoForm(f=>({...f,notas:e.target.value}))} rows={2} style={{ ...inputS, resize:"vertical", marginBottom:20 }} /></Field>
+        <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+          <button onClick={()=>{ setShowNewAcuerdo(false); setNewAcuerdoForm({tipo:"extrajudicial",cantidad_cuotas:1}); setCuotasForm([]); }} style={btnG}>Cancelar</button>
+          <button onClick={createAcuerdo} style={btnP}>Crear Acuerdo</button>
+        </div>
+      </Modal>
+
+      <Toast msg={toast.msg} type={toast.type} visible={toast.visible} />
+    </div>
+  );
+}

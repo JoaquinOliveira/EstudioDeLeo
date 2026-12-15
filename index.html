@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Estudio Jurídico De Leo</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚖️</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg-app:      #eeeae2;
+      --bg-panel:    #f7f4ee;
+      --bg-elevated: #ede9e0;
+      --bg-input:    #e8e4db;
+      --bg-hover:    #e3dfd6;
+      --bg-row-hover:#e8e4db;
+      --border:      #d6d1c7;
+      --border-strong:#bfb9ae;
+      --text-primary:#252118;
+      --text-secondary:#5c5648;
+      --text-muted:  #8c8578;
+      --text-mono:   #7a7368;
+      --accent:      #b8912e;
+      --accent-dim:  rgba(184,145,46,0.12);
+      --accent-border:rgba(184,145,46,0.35);
+      --btn-ghost-bg:#f0ece3;
+      --btn-ghost-border:#cdc8be;
+      --btn-ghost-text:#5c5648;
+      --scrollbar:   #c5c0b6;
+      --th-bg:       #e8e4db;
+    }
+    [data-theme="dark"] {
+      --bg-app:      #0d0d0f;
+      --bg-panel:    #141417;
+      --bg-elevated: #1c1c21;
+      --bg-input:    #1c1c21;
+      --bg-hover:    #1c1c21;
+      --bg-row-hover:#1c1c21;
+      --border:      #2a2a32;
+      --border-strong:#3a3a45;
+      --text-primary:#e8e8ec;
+      --text-secondary:#8888a0;
+      --text-muted:  #555568;
+      --text-mono:   #555568;
+      --accent:      #c9a84c;
+      --accent-dim:  rgba(201,168,76,0.12);
+      --accent-border:rgba(201,168,76,0.25);
+      --btn-ghost-bg:#1c1c21;
+      --btn-ghost-border:#2a2a32;
+      --btn-ghost-text:#8888a0;
+      --scrollbar:   #2a2a32;
+      --th-bg:       #1c1c21;
+    }
+    body { background: var(--bg-app); transition: background 0.2s; }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+</html>
