@@ -109,6 +109,22 @@ async function sbDelete(table, id, token) {
   return r.ok;
 }
 
+// Fecha local (no UTC), así después de las 21 hs no se adelanta un día
+function hoyLocal() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+function diasDesde(fecha) {
+  const [y,m,d] = fecha.split("-").map(Number);
+  const [hy,hm,hd] = hoyLocal().split("-").map(Number);
+  return Math.round((Date.UTC(hy,hm-1,hd) - Date.UTC(y,m-1,d)) / 86400000);
+}
+function fmtFecha(f) {
+  if (!f) return "—";
+  const [y,m,d] = f.split("-");
+  return `${d}/${m}/${y}`;
+}
+
 // ── Sub-components ────────────────────────────────────────────────────────
 function Badge({ label, colorMap }) {
   const c = colorMap?.[label] || { bg:"rgba(100,100,120,0.15)", text:"var(--text-muted)" };
@@ -295,6 +311,10 @@ export default function App() {
   const [cuotas, setCuotas] = useState([]);
   const [cuotasForm, setCuotasForm] = useState([]);
   const [acuerdoExpOptions, setAcuerdoExpOptions] = useState([]);
+  const [acuerdoTab, setAcuerdoTab] = useState("lista");
+  const [impagos, setImpagos] = useState([]);
+  const [impagosLoading, setImpagosLoading] = useState(false);
+  const [impagosTipo, setImpagosTipo] = useState("");
   const [showNewRec, setShowNewRec] = useState(false);
   const [newRecForm, setNewRecForm] = useState({});
 
@@ -534,8 +554,45 @@ export default function App() {
 
   async function toggleCuota(cuota) {
     const nuevoPagado = !cuota.pagado;
-    await sbPatch("cuotas", cuota.id, { pagado: nuevoPagado, fecha_pago: nuevoPagado ? new Date().toISOString().split("T")[0] : null }, token);
-    setCuotas(prev => prev.map(c => c.id === cuota.id ? {...c, pagado: nuevoPagado, fecha_pago: nuevoPagado ? new Date().toISOString().split("T")[0] : null} : c));
+    const fecha = nuevoPagado ? hoyLocal() : null;
+    const ok = await sbPatch("cuotas", cuota.id, { pagado: nuevoPagado, fecha_pago: fecha }, token);
+    if (!ok) { showToast("No se pudo guardar el pago","error"); return; }
+    setCuotas(prev => prev.map(c => c.id === cuota.id ? {...c, pagado: nuevoPagado, fecha_pago: fecha} : c));
+    loadImpagos();
+  }
+
+  // ── IMPAGOS ── cuotas vencidas sin marcar como pagadas, de acuerdos activos
+  useEffect(() => { if (token && (view==="dashboard" || view==="acuerdos")) loadImpagos(); }, [view, token]);
+
+  async function loadImpagos() {
+    setImpagosLoading(true);
+    const vencidas = await sbGet(`cuotas?pagado=eq.false&vencimiento=lt.${hoyLocal()}&select=id,acuerdo_id,numero,monto,vencimiento&order=vencimiento.asc&limit=2000`, token);
+    const ids = [...new Set(vencidas.map(c => c.acuerdo_id))];
+    let acMap = {};
+    if (ids.length) {
+      const acs = await sbGet(`acuerdos?id=in.(${ids.join(",")})&select=id,numero_convenio,contribuyente_nombre,expediente_numero,tipo,cantidad_cuotas,archivado`, token);
+      acs.forEach(a => { acMap[a.id] = a; });
+    }
+    const lista = vencidas
+      .filter(c => acMap[c.acuerdo_id] && !acMap[c.acuerdo_id].archivado)
+      .map(c => ({ ...c, acuerdo: acMap[c.acuerdo_id] }));
+    // datos de contacto para reclamar
+    const nombres = [...new Set(lista.map(c => c.acuerdo.contribuyente_nombre).filter(Boolean))];
+    let contMap = {};
+    if (nombres.length) {
+      const inList = nombres.map(n => `"${n.replace(/"/g,'\\"')}"`).join(",");
+      const conts = await sbGet(`contribuyentes?nombre=in.(${encodeURIComponent(inList)})&select=nombre,cuit,telefono,email`, token);
+      conts.forEach(c => { contMap[c.nombre] = c; });
+    }
+    setImpagos(lista.map(c => ({ ...c, contacto: contMap[c.acuerdo.contribuyente_nombre] || null })));
+    setImpagosLoading(false);
+  }
+
+  async function marcarImpagaPagada(cuota) {
+    const ok = await sbPatch("cuotas", cuota.id, { pagado: true, fecha_pago: hoyLocal() }, token);
+    if (!ok) { showToast("No se pudo guardar el pago","error"); return; }
+    setImpagos(prev => prev.filter(c => c.id !== cuota.id));
+    showToast(`✓ Cuota ${cuota.numero} de ${cuota.acuerdo.contribuyente_nombre} marcada como pagada`);
   }
 
   async function deleteAcuerdo() {
@@ -628,6 +685,18 @@ export default function App() {
 
   if (!token) return <Login onLogin={handleLogin} dark={dark} />;
 
+  const impagosFiltrados = impagosTipo ? impagos.filter(c => c.acuerdo.tipo === impagosTipo) : impagos;
+  const impagosTotal = impagosFiltrados.reduce((s,c) => s + (parseFloat(c.monto)||0), 0);
+  const impagosGrupos = Object.values(impagosFiltrados.reduce((g,c) => {
+    const k = c.acuerdo.contribuyente_nombre || "Sin contribuyente";
+    if (!g[k]) g[k] = { nombre:k, contacto:c.contacto, cuotas:[], total:0, maxDias:0 };
+    g[k].cuotas.push(c);
+    g[k].total += parseFloat(c.monto)||0;
+    g[k].maxDias = Math.max(g[k].maxDias, diasDesde(c.vencimiento));
+    return g;
+  }, {})).sort((a,b) => b.maxDias - a.maxDias);
+  const fmtARS = n => "ARS " + n.toLocaleString("es-AR",{minimumFractionDigits:2, maximumFractionDigits:2});
+
   return (
     <div style={{ display:"flex", minHeight:"100vh", background:"var(--bg-app)", color:"var(--text-primary)", fontFamily:"DM Sans,sans-serif" }}>
 
@@ -643,6 +712,11 @@ export default function App() {
             <div key={item.id} onClick={()=>{ setView(item.id); setSearch(""); setExpSearch(""); setContSearch(""); }} style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 12px", borderRadius:6, cursor:"pointer", fontSize:13.5, color:view===item.id?"var(--accent)":"var(--text-secondary)", background:view===item.id?"var(--accent-dim)":"none", marginBottom:2 }}>
               <span style={{ fontSize:15, width:18, textAlign:"center" }}>{item.icon}</span>
               <span style={{ flex:1 }}>{item.label}</span>
+              {item.id==="acuerdos" && impagos.length>0 && (
+                <span title="Cuotas vencidas sin pagar" style={{ background:"#dc2626", color:"#fff", borderRadius:10, padding:"1px 7px", fontSize:10, fontWeight:700, lineHeight:"16px", minWidth:18, textAlign:"center" }}>
+                  {impagos.length}
+                </span>
+              )}
               {item.id==="dashboard" && recordatorios.filter(r=>r.fecha<=new Date().toISOString().split("T")[0]).length>0 && (
                 <span style={{ background:"#dc2626", color:"#fff", borderRadius:10, padding:"1px 7px", fontSize:10, fontWeight:700, lineHeight:"16px", minWidth:18, textAlign:"center" }}>
                   {recordatorios.filter(r=>r.fecha<=new Date().toISOString().split("T")[0]).length}
@@ -755,6 +829,33 @@ export default function App() {
                 </div>
               </div>
 
+              {/* IMPAGOS PANEL */}
+              {impagos.length>0 && (
+                <div style={{ marginTop:20, background:"var(--bg-panel)", border:"1px solid rgba(220,38,38,0.35)", borderRadius:10, overflow:"hidden" }}>
+                  <div style={{ padding:"16px 22px", borderBottom:"1px solid var(--border)", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                      <span style={{ fontFamily:"Playfair Display,serif", fontSize:15, fontWeight:600, color:"var(--text-primary)" }}>Cuotas impagas para reclamar</span>
+                      <span style={{ background:"#dc2626", color:"#fff", borderRadius:10, padding:"2px 8px", fontSize:10, fontWeight:600 }}>{impagos.length} vencida{impagos.length!==1?"s":""}</span>
+                    </div>
+                    <button onClick={()=>{ setView("acuerdos"); setAcuerdoTab("impagos"); setImpagosTipo(""); }} style={{ ...btnG, padding:"5px 12px", fontSize:12 }}>Ver todas →</button>
+                  </div>
+                  <div style={{ padding:"14px 22px", display:"flex", gap:28, flexWrap:"wrap", alignItems:"center" }}>
+                    <div>
+                      <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:4 }}>Total adeudado</div>
+                      <div style={{ fontFamily:"Playfair Display,serif", fontSize:22, color:"#dc2626" }}>{fmtARS(impagos.reduce((s,c)=>s+(parseFloat(c.monto)||0),0))}</div>
+                    </div>
+                    <div style={{ flex:1, minWidth:260 }}>
+                      {Object.values(impagos.reduce((g,c)=>{ const k=c.acuerdo.contribuyente_nombre||"Sin contribuyente"; g[k]=g[k]||{nombre:k,n:0,dias:0}; g[k].n++; g[k].dias=Math.max(g[k].dias,diasDesde(c.vencimiento)); return g; },{})).sort((a,b)=>b.dias-a.dias).slice(0,5).map(x=>(
+                        <div key={x.nombre} style={{ display:"flex", justifyContent:"space-between", fontSize:12.5, padding:"3px 0", color:"var(--text-secondary)" }}>
+                          <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", marginRight:12 }}>{x.nombre}</span>
+                          <span style={{ fontFamily:"DM Mono,monospace", fontSize:11, color:"#dc2626", whiteSpace:"nowrap" }}>{x.n} cuota{x.n!==1?"s":""} · {x.dias} días</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* RECORDATORIOS PANEL */}
               <div style={{ marginTop:20, background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
                 <div style={{ padding:"16px 22px", borderBottom:"1px solid var(--border)", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
@@ -859,6 +960,86 @@ export default function App() {
 
           {/* ACUERDOS */}
           {view==="acuerdos" && (
+            <div style={{ display:"flex", gap:6, marginBottom:18, borderBottom:"1px solid var(--border)" }}>
+              {[["lista","Acuerdos"],["impagos","Impagos para reclamar"]].map(([id,label])=>(
+                <button key={id} onClick={()=>setAcuerdoTab(id)} style={{ background:"none", border:"none", borderBottom: acuerdoTab===id?"2px solid var(--accent)":"2px solid transparent", color: acuerdoTab===id?"var(--accent)":"var(--text-secondary)", padding:"8px 14px", fontSize:13.5, fontFamily:"DM Sans,sans-serif", fontWeight: acuerdoTab===id?600:400, cursor:"pointer", display:"flex", alignItems:"center", gap:8, marginBottom:-1 }}>
+                  {label}
+                  {id==="impagos" && impagos.length>0 && <span style={{ background:"#dc2626", color:"#fff", borderRadius:10, padding:"0 7px", fontSize:10, fontWeight:700, lineHeight:"16px" }}>{impagos.length}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {view==="acuerdos" && acuerdoTab==="impagos" && (
+            <div>
+              <div style={{ display:"flex", gap:10, marginBottom:16, alignItems:"center", flexWrap:"wrap" }}>
+                <select value={impagosTipo} onChange={e=>setImpagosTipo(e.target.value)} style={{ ...inputS, width:"auto", padding:"6px 12px", fontSize:12 }}>
+                  <option value="">Judiciales y extrajudiciales</option>
+                  <option value="judicial">Solo judiciales</option>
+                  <option value="extrajudicial">Solo extrajudiciales</option>
+                </select>
+                <span style={{ fontSize:12, color:"var(--text-muted)" }}>Cuotas con vencimiento anterior a hoy que no están marcadas como pagadas. No incluye acuerdos archivados.</span>
+              </div>
+              <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:20 }}>
+                {[
+                  { label:"Cuotas vencidas", value: impagosFiltrados.length },
+                  { label:"Total adeudado", value: fmtARS(impagosTotal), red:true },
+                  { label:"Contribuyentes", value: impagosGrupos.length },
+                ].map(k=>(
+                  <div key={k.label} style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, padding:18 }}>
+                    <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.1em", textTransform:"uppercase", marginBottom:8 }}>{k.label}</div>
+                    <div style={{ fontFamily:"Playfair Display,serif", fontSize:k.red?22:30, fontWeight:700, color:k.red?"#dc2626":"var(--text-primary)" }}>{k.value}</div>
+                  </div>
+                ))}
+              </div>
+              {impagosLoading && impagos.length===0 ? (
+                <div style={{ padding:40, textAlign:"center", color:"var(--text-muted)" }}>Cargando...</div>
+              ) : impagosGrupos.length===0 ? (
+                <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, padding:40, textAlign:"center", color:"var(--text-muted)", fontSize:13 }}>No hay cuotas vencidas sin pagar 🎉</div>
+              ) : impagosGrupos.map(g=>(
+                <div key={g.nombre} style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderLeft:"3px solid #dc2626", borderRadius:10, marginBottom:14, overflow:"hidden" }}>
+                  <div style={{ padding:"14px 18px", borderBottom:"1px solid var(--border)", display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:16, flexWrap:"wrap" }}>
+                    <div style={{ minWidth:0 }}>
+                      <div style={{ fontSize:15, fontWeight:600, color:"var(--text-primary)", marginBottom:4 }}>{g.nombre}</div>
+                      <div style={{ fontSize:12, color:"var(--text-muted)", display:"flex", gap:14, flexWrap:"wrap" }}>
+                        {g.contacto?.cuit && <span>CUIT {g.contacto.cuit}</span>}
+                        {g.contacto?.telefono && <span>📞 {g.contacto.telefono}</span>}
+                        {g.contacto?.email && <span>✉️ {g.contacto.email}</span>}
+                        {!g.contacto?.telefono && !g.contacto?.email && <span>Sin teléfono ni email cargados</span>}
+                      </div>
+                    </div>
+                    <div style={{ textAlign:"right" }}>
+                      <div style={{ fontFamily:"DM Mono,monospace", fontSize:14, fontWeight:600, color:"#dc2626" }}>{fmtARS(g.total)}</div>
+                      <div style={{ fontSize:11, color:"var(--text-muted)" }}>{g.cuotas.length} cuota{g.cuotas.length!==1?"s":""} · la más vieja hace {g.maxDias} días</div>
+                    </div>
+                  </div>
+                  <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                    <thead><tr>{["Convenio","Expediente","Cuota","Venció","Atraso","Monto",""].map(h=><th key={h} style={{ ...thStyle, padding:"8px 16px" }}>{h}</th>)}</tr></thead>
+                    <tbody>
+                      {g.cuotas.map(c=>{
+                        const dias = diasDesde(c.vencimiento);
+                        return (
+                          <tr key={c.id} style={{ borderBottom:"1px solid var(--border)" }}>
+                            <td style={{ padding:"10px 16px", fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--accent)", cursor:"pointer" }} onClick={()=>openAcuerdo(c.acuerdo)} title="Abrir acuerdo">{c.acuerdo.numero_convenio}</td>
+                            <td style={{ padding:"10px 16px", fontFamily:"DM Mono,monospace", fontSize:11, color:"var(--text-secondary)" }}>{c.acuerdo.expediente_numero||"Extrajudicial"}</td>
+                            <td style={{ padding:"10px 16px", color:"var(--text-secondary)", fontSize:12 }}>{c.numero}{c.acuerdo.cantidad_cuotas?` de ${c.acuerdo.cantidad_cuotas}`:""}</td>
+                            <td style={{ padding:"10px 16px", fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--text-secondary)" }}>{fmtFecha(c.vencimiento)}</td>
+                            <td style={{ padding:"10px 16px" }}><span style={{ background: dias>30?"rgba(220,38,38,0.15)":"rgba(249,115,22,0.15)", color: dias>30?"#dc2626":"#c2410c", padding:"2px 8px", borderRadius:4, fontSize:11, fontFamily:"DM Mono,monospace", whiteSpace:"nowrap" }}>{dias} día{dias!==1?"s":""}</span></td>
+                            <td style={{ padding:"10px 16px", fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--text-primary)", whiteSpace:"nowrap" }}>{fmtARS(parseFloat(c.monto)||0)}</td>
+                            <td style={{ padding:"10px 16px", textAlign:"right" }}>
+                              <button onClick={()=>marcarImpagaPagada(c)} title="Marcar como pagada hoy" style={{ background:"rgba(34,197,94,0.12)", color:"#16a34a", border:"1px solid rgba(34,197,94,0.3)", borderRadius:6, padding:"4px 10px", fontSize:11, cursor:"pointer", whiteSpace:"nowrap" }}>✓ Pagó</button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {view==="acuerdos" && acuerdoTab==="lista" && (
             <div>
               <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
                 <div style={{ display:"flex", alignItems:"center", gap:10 }}>
