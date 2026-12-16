@@ -30,7 +30,7 @@ function tablaCuotas(cuotas) {
 export function documentoBase(d) {
   const cuerpo = [
     par([["CONVENIO DE PAGO", { bold:true, size:28 }]], { align:"center", after:360 }),
-    par(`En la Ciudad Autónoma de Buenos Aires, ${d.fecha}, entre la ${d.acreedora}, representada en este acto por ${d.quienAcuerda}, en adelante LA ACREEDORA, por una parte, y ${d.nombreDemandado}${d.cuitDemandado ? `, CUIT ${d.cuitDemandado}` : ""}, con domicilio en ${d.domicilioDemandado || "[domicilio]"}, representada en este acto por ${d.apoderada || "[apoderado/a]"}, en adelante LA DEUDORA, por la otra, se celebra el presente convenio de pago, sujeto a las siguientes cláusulas.`),
+    par(`En la Ciudad Autónoma de Buenos Aires, ${d.fecha}, entre la ${d.acreedora}, representada en este acto por ${d.quienAcuerda}, en adelante LA ACREEDORA, por una parte, y ${d.nombreDemandado}${d.cuitDemandado ? `, CUIT ${d.cuitDemandado}` : ""}, con domicilio en ${d.domicilioDemandado || "[domicilio]"}, representada en este acto por ${d.representanteNom ? `${d.elTrato} ${d.representanteNom}${d.cargo ? `, en carácter de ${d.cargo}` : ""}` : "[representante]"}, en adelante LA DEUDORA, por la otra, se celebra el presente convenio de pago, sujeto a las siguientes cláusulas.`),
     par([["PRIMERA. ", {bold:true}], `LA DEUDORA reconoce adeudar a LA ACREEDORA la suma de ${d.monto} en concepto de ${d.concepto}, correspondiente a los períodos ${d.periodos || "[períodos]"}.`]),
     par([["SEGUNDA. ", {bold:true}], `LA DEUDORA cancelará la suma reconocida en ${d.cuotas} mensuales y consecutivas, venciendo la primera el día ${d.vence}, según el siguiente detalle.`]),
     d.detalleCuotas?.length ? tablaCuotas(d.detalleCuotas) : "",

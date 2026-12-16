@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { hoyLocal, diasDesde, fmtFecha, sumarMeses } from "./lib/fechas.js";
 import { leerPlantilla, guardarPlantilla, restaurarPlantilla, datosReclamo, completar, linkGmail, linkMailto, linkWhatsapp, telWhatsapp, impagosCsv, impagosHtmlImprimir, ars } from "./lib/reclamos.js";
-import { TIPOS_CONVENIO, FIRMANTES, parsePeriodos, fmtRango, fmtPeriodos, montoEnLetras, descargarBlob, MESES } from "./lib/convenio.js";
+import { TIPOS_CONVENIO, FIRMANTES, parsePeriodos, fmtRango, fmtPeriodos, montoEnLetras, descargarBlob, MESES, periodosConvenio, montoConvenio } from "./lib/convenio.js";
 
 const SB_URL = import.meta.env.VITE_SB_URL;
 const SB_KEY = import.meta.env.VITE_SB_KEY;
@@ -742,12 +742,17 @@ export default function App() {
     }));
     const base = acs[0] || {};
     const firmante = localStorage.getItem("edl_firmante") || "agus";
+    const tipoConvenio = localStorage.getItem("edl_tipo_convenio") || TIPOS_CONVENIO[0].id;
+    let repGuardado = {};
+    try { repGuardado = JSON.parse(localStorage.getItem(`edl_rep_${grupo.nombre}`) || "{}"); } catch { repGuardado = {}; }
     setNuevoConv({
       grupo, acuerdosViejos: acs,
-      tipoConvenio: localStorage.getItem("edl_tipo_convenio") || TIPOS_CONVENIO[0].id,
+      tipoConvenio,
       firmante,
-      cuitFirmante: localStorage.getItem(`edl_cuit_${firmante}`) || "",
-      apoderada: "",
+      trato: repGuardado.trato || "Sr.",
+      apoderada: repGuardado.representante || "",
+      cargo: repGuardado.cargo || "presidente",
+      cuentaPago: localStorage.getItem(`edl_cuenta_${tipoConvenio}`) || "",
       nombre: grupo.nombre,
       domicilio: grupo.contacto?.domicilio || "",
       cuitContribuyente: grupo.contacto?.cuit || "",
@@ -786,10 +791,14 @@ export default function App() {
     if (!f.nombre || !(parseFloat(f.monto) > 0)) { showToast("Completá contribuyente y monto","error"); return; }
     if (!rangos.length) { showToast("Elegí al menos un período","error"); return; }
     if (f.crearEnApp && !f.numero_convenio) { showToast("Poné el número del nuevo convenio, o destildá cargarlo en la app","error"); return; }
+    const conModelo = TIPOS_CONVENIO.find(t => t.id === f.tipoConvenio)?.plantilla;
+    if (conModelo && !f.apoderada.trim()) { showToast("Completá quién firma por la empresa","error"); return; }
+    if (conModelo && !f.cuentaPago.trim()) { showToast("Completá la cuenta para el depósito","error"); return; }
     setNuevoConv(x => ({ ...x, generando:true }));
     localStorage.setItem("edl_firmante", f.firmante);
     localStorage.setItem("edl_tipo_convenio", f.tipoConvenio);
-    if (f.cuitFirmante) localStorage.setItem(`edl_cuit_${f.firmante}`, f.cuitFirmante);
+    localStorage.setItem(`edl_rep_${f.nombre}`, JSON.stringify({ trato:f.trato, representante:f.apoderada, cargo:f.cargo }));
+    if (f.cuentaPago) localStorage.setItem(`edl_cuenta_${f.tipoConvenio}`, f.cuentaPago);
     if (f.formaPago) localStorage.setItem("edl_forma_pago", f.formaPago);
     const detalle = cuotasNuevoConvenio(f);
     try {
@@ -1977,22 +1986,23 @@ export default function App() {
               <div style={{ fontSize:12, color:"var(--text-muted)", marginBottom:16 }}>Deuda vencida {fmtARS(f.grupo.total)} en {f.grupo.cuotas.length} cuota{f.grupo.cuotas.length!==1?"s":""} de {f.acuerdosViejos.map(a=>a.numero_convenio).join(", ")}.</div>
               <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
                 <Field label="Tipo de convenio">
-                  <select value={f.tipoConvenio} onChange={e=>set("tipoConvenio",e.target.value)} style={inputS}>
+                  <select value={f.tipoConvenio} onChange={e=>{ const v=e.target.value; setNuevoConv(x=>({...x, tipoConvenio:v, cuentaPago: localStorage.getItem(`edl_cuenta_${v}`)||"" })); }} style={inputS}>
                     {TIPOS_CONVENIO.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
                   </select>
                 </Field>
                 <Field label="Firma por el estudio">
-                  <div style={{ display:"flex", gap:8 }}>
-                    <select value={f.firmante} onChange={e=>{ const v=e.target.value; setNuevoConv(x=>({...x, firmante:v, cuitFirmante: localStorage.getItem(`edl_cuit_${v}`)||"" })); }} style={inputS}>
-                      {FIRMANTES.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}
-                    </select>
-                    <input value={f.cuitFirmante} onChange={e=>set("cuitFirmante",e.target.value)} style={inputS} placeholder="CUIT (si la plantilla lo pide)" />
-                  </div>
+                  <select value={f.firmante} onChange={e=>set("firmante",e.target.value)} style={inputS}>
+                    {FIRMANTES.map(x=><option key={x.id} value={x.id}>{x.nom}</option>)}
+                  </select>
                 </Field>
               </div>
-              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
-                <Field label="Domicilio del contribuyente"><input value={f.domicilio} onChange={e=>set("domicilio",e.target.value)} style={inputS} /></Field>
-                <Field label="Apoderado/a que firma por la empresa"><input value={f.apoderada} onChange={e=>set("apoderada",e.target.value)} style={inputS} placeholder="Nombre, DNI y carácter" /></Field>
+              <Field label="Domicilio de la empresa"><input value={f.domicilio} onChange={e=>set("domicilio",e.target.value)} style={{ ...inputS, marginBottom:14 }} placeholder="Ej: E. Costa 884, Acassuso, Provincia de Buenos Aires" /></Field>
+              <div style={{ display:"grid", gridTemplateColumns:"90px 1fr 1fr", gap:14, marginBottom:14 }}>
+                <Field label="Trato">
+                  <select value={f.trato} onChange={e=>set("trato",e.target.value)} style={inputS}><option>Sr.</option><option>Sra.</option></select>
+                </Field>
+                <Field label="Firma por la empresa"><input value={f.apoderada} onChange={e=>set("apoderada",e.target.value)} style={inputS} placeholder="Nombre y apellido" /></Field>
+                <Field label="Carácter"><input value={f.cargo} onChange={e=>set("cargo",e.target.value)} style={inputS} placeholder="presidente, socio gerente, apoderado" /></Field>
               </div>
 
               <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", margin:"6px 0 8px" }}>Períodos del convenio</div>
@@ -2015,7 +2025,7 @@ export default function App() {
                   <select value={f.nuevoRango.af} onChange={e=>set("nuevoRango",{...f.nuevoRango,af:+e.target.value})} style={{ ...inputS, width:"auto", padding:"4px 8px", fontSize:12 }}>{anios.map(a=><option key={a} value={a}>{a}</option>)}</select>
                   <button onClick={()=>{ const r=f.nuevoRango; if (r.af*12+r.mf < r.ai*12+r.mi) { showToast("El período termina antes de empezar","error"); return; } setNuevoConv(x=>({...x, rangos:[...x.rangos, {...r, sel:true}]})); }} style={{ ...btnG, padding:"4px 10px", fontSize:12 }}>＋</button>
                 </div>
-                {sel.length>0 && <div style={{ fontSize:11.5, color:"var(--text-secondary)", marginTop:10 }}>En el Word va {fmtPeriodos(sel)}</div>}
+                {sel.length>0 && <div style={{ fontSize:11.5, color:"var(--text-secondary)", marginTop:10 }}>En el Word va {TIPOS_CONVENIO.find(t=>t.id===f.tipoConvenio)?.plantilla ? periodosConvenio(sel) : fmtPeriodos(sel)}</div>}
               </div>
 
               <div style={{ display:"grid", gridTemplateColumns:"1fr 110px 1fr", gap:14, marginBottom:8 }}>
@@ -2028,9 +2038,13 @@ export default function App() {
                 <Field label="Cuotas"><input type="number" min="1" max="120" value={f.cantidadCuotas} onChange={e=>set("cantidadCuotas",e.target.value)} style={inputS} /></Field>
                 <Field label="Vence la primera"><input type="date" value={f.primerVencimiento} onChange={e=>set("primerVencimiento",e.target.value)} style={inputS} /></Field>
               </div>
-              <div style={{ fontSize:11.5, color:"var(--text-muted)", marginBottom:14 }}>{montoEnLetras(f.monto)}{detalle.length>1?`, en ${detalle.length} cuotas de ${ars(detalle[0].monto)}`:""}</div>
-              <Field label="Forma de pago (se recuerda para la próxima)"><input value={f.formaPago} onChange={e=>set("formaPago",e.target.value)} style={{ ...inputS, marginBottom:14 }} placeholder="Ej: mediante transferencia a la cuenta que indique LA ACREEDORA" /></Field>
-              <Field label="Cláusula o nota adicional (opcional)"><textarea value={f.notas} onChange={e=>set("notas",e.target.value)} rows={2} style={{ ...inputS, resize:"vertical", marginBottom:14 }} /></Field>
+              <div style={{ fontSize:11.5, color:"var(--text-muted)", marginBottom:14 }}>{TIPOS_CONVENIO.find(t=>t.id===f.tipoConvenio)?.plantilla ? montoConvenio(f.monto) : montoEnLetras(f.monto)}{detalle.length>1?`, en ${detalle.length} cuotas de ${ars(detalle[0].monto)}`:""}</div>
+              {TIPOS_CONVENIO.find(t=>t.id===f.tipoConvenio)?.plantilla ? (
+                <Field label="Cuenta para el depósito (se recuerda para este tipo de convenio)"><input value={f.cuentaPago} onChange={e=>set("cuentaPago",e.target.value)} style={{ ...inputS, marginBottom:14 }} placeholder="Ej: Banco Nación, Cuenta ..., CBU ..., CUIT: ..." /></Field>
+              ) : (<>
+                <Field label="Forma de pago (se recuerda para la próxima)"><input value={f.formaPago} onChange={e=>set("formaPago",e.target.value)} style={{ ...inputS, marginBottom:14 }} placeholder="Ej: mediante transferencia a la cuenta que indique LA ACREEDORA" /></Field>
+                <Field label="Cláusula o nota adicional (opcional)"><textarea value={f.notas} onChange={e=>set("notas",e.target.value)} rows={2} style={{ ...inputS, resize:"vertical", marginBottom:14 }} /></Field>
+              </>)}
 
               <div style={{ background:"var(--bg-elevated)", borderRadius:8, padding:"10px 12px", marginBottom:18, display:"flex", flexDirection:"column", gap:8 }}>
                 <label style={{ display:"flex", alignItems:"center", gap:8, fontSize:13, cursor:"pointer" }}>
