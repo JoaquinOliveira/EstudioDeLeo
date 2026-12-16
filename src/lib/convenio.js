@@ -14,7 +14,7 @@ export const TIPOS_CONVENIO = [
 ];
 
 export const FIRMANTES = [
-  { id:"ana", label:"Ana", may:"ANA MARIA DE LEO", nom:"Ana María De Leo", texto:"ANA MARIA DE LEO, abogada, (Tº 23 Fº 934 C.S.J.N.)", matricula:"T° 23 Fº 924 C.S.J.N.", apellido:"De Leo", corto:"Dra. Ana María De Leo" },
+  { id:"ana", label:"Ana", may:"ANA MARIA DE LEO", nom:"Ana María De Leo", texto:"ANA MARIA DE LEO, abogada, (Tº 23 Fº 924 C.S.J.N.)", matricula:"T° 23 Fº 924 C.S.J.N.", apellido:"De Leo", corto:"Dra. Ana María De Leo" },
   { id:"agus", label:"Agus", may:"MARIA AGUSTINA LABOURDETTE", nom:"María Agustina Labourdette", texto:"MARIA AGUSTINA LABOURDETTE, abogada, (Tº 119 Fº 05 C.P.A.C.F.)", matricula:"T° 119 F° 05 C.P.A.C.F.", apellido:"Labourdette", corto:"Dra. María Agustina Labourdette" },
 ];
 
