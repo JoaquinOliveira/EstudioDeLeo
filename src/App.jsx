@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { hoyLocal, diasDesde, fmtFecha, sumarMeses } from "./lib/fechas.js";
 import { leerPlantilla, guardarPlantilla, restaurarPlantilla, datosReclamo, completar, linkGmail, linkMailto, linkWhatsapp, telWhatsapp, impagosCsv, impagosHtmlImprimir, ars } from "./lib/reclamos.js";
-import { TIPOS_CONVENIO, FIRMANTES, parsePeriodos, fmtRango, fmtPeriodos, montoEnLetras, descargarBlob, MESES, periodosConvenio, montoConvenio } from "./lib/convenio.js";
+import { TIPOS_CONVENIO, FIRMANTES, parsePeriodos, fmtRango, fmtPeriodos, montoEnLetras, descargarBlob, MESES, periodosConvenio, montoConvenio, autosPorDefecto } from "./lib/convenio.js";
 
 const SB_URL = import.meta.env.VITE_SB_URL;
 const SB_KEY = import.meta.env.VITE_SB_KEY;
@@ -753,6 +753,14 @@ export default function App() {
       apoderada: repGuardado.representante || "",
       cargo: repGuardado.cargo || "presidente",
       cuentaPago: localStorage.getItem(`edl_cuenta_${tipoConvenio}`) || "",
+      juzgado: localStorage.getItem("edl_juzgado") || "",
+      expedienteNumero: base.expediente_numero || "",
+      autos: null,
+      dniRepresentante: "",
+      patrocinanteTrato: repGuardado.patrocinanteTrato || "Dr.",
+      patrocinante: repGuardado.patrocinante || "",
+      patrocinanteMatricula: repGuardado.patrocinanteMatricula || "",
+      periodosIntereses: "",
       nombre: grupo.nombre,
       domicilio: grupo.contacto?.domicilio || "",
       cuitContribuyente: grupo.contacto?.cuit || "",
@@ -765,13 +773,21 @@ export default function App() {
       rangos: candidatos,
       nuevoRango: { mi:1, ai:new Date().getFullYear(), mf:12, af:new Date().getFullYear() },
       numero_convenio: "",
-      tipo: base.tipo || "extrajudicial",
+      tipo: TIPOS_CONVENIO.find(t=>t.id===tipoConvenio)?.judicial ? "judicial" : (base.tipo || "extrajudicial"),
       expediente_id: base.expediente_id || null,
       expediente_numero: base.expediente_numero || null,
       crearEnApp: true,
       archivarViejos: false,
       generando: false,
     });
+    // El juzgado del expediente, si el convenio viejo estaba atado a uno
+    if (base.expediente_id) {
+      sbGet(`expedientes?id=eq.${base.expediente_id}&select=juzgado,numero`, token).then(rows => {
+        const e = Array.isArray(rows) ? rows[0] : null;
+        if (!e) return;
+        setNuevoConv(x => x && x.grupo === grupo ? { ...x, juzgado: e.juzgado || x.juzgado, expedienteNumero: x.expedienteNumero || e.numero || "" } : x);
+      }).catch(() => {});
+    }
   }
 
   function cuotasNuevoConvenio(f) {
@@ -794,24 +810,27 @@ export default function App() {
     const conModelo = TIPOS_CONVENIO.find(t => t.id === f.tipoConvenio)?.plantilla;
     if (conModelo && !f.apoderada.trim()) { showToast("Completá quién firma por la empresa","error"); return; }
     if (conModelo && !f.cuentaPago.trim()) { showToast("Completá la cuenta para el depósito","error"); return; }
+    const esJudicial = TIPOS_CONVENIO.find(t => t.id === f.tipoConvenio)?.judicial;
+    if (esJudicial && (!f.juzgado.trim() || !f.expedienteNumero.trim())) { showToast("Completá el juzgado y el número de expediente","error"); return; }
     setNuevoConv(x => ({ ...x, generando:true }));
     localStorage.setItem("edl_firmante", f.firmante);
     localStorage.setItem("edl_tipo_convenio", f.tipoConvenio);
-    localStorage.setItem(`edl_rep_${f.nombre}`, JSON.stringify({ trato:f.trato, representante:f.apoderada, cargo:f.cargo }));
+    localStorage.setItem(`edl_rep_${f.nombre}`, JSON.stringify({ trato:f.trato, representante:f.apoderada, cargo:f.cargo, patrocinanteTrato:f.patrocinanteTrato, patrocinante:f.patrocinante, patrocinanteMatricula:f.patrocinanteMatricula }));
+    if (esJudicial && f.juzgado) localStorage.setItem("edl_juzgado", f.juzgado);
     if (f.cuentaPago) localStorage.setItem(`edl_cuenta_${f.tipoConvenio}`, f.cuentaPago);
     if (f.formaPago) localStorage.setItem("edl_forma_pago", f.formaPago);
     const detalle = cuotasNuevoConvenio(f);
     try {
       const { generarConvenioWord } = await import("./lib/convenioWord.js");
-      const { blob, plantilla: conPlantilla } = await generarConvenioWord({ ...f, rangos, detalleCuotas: detalle });
+      const { blob, plantilla: conPlantilla } = await generarConvenioWord({ ...f, autos: f.autos ?? "", rangos, detalleCuotas: detalle });
       descargarBlob(blob, `Convenio ${f.nombre} ${f.fecha}.docx`);
       const msgs = [conPlantilla ? "Word armado con la plantilla del estudio" : "Word armado con el modelo base"];
       if (f.crearEnApp) {
         const creado = await sbInsert("acuerdos", {
           numero_convenio: f.numero_convenio,
           contribuyente_nombre: f.nombre,
-          expediente_id: f.tipo==="judicial" ? f.expediente_id : null,
-          expediente_numero: f.tipo==="judicial" ? f.expediente_numero : null,
+          expediente_id: f.tipo==="judicial" && (!f.expedienteNumero || f.expedienteNumero===f.expediente_numero) ? f.expediente_id : null,
+          expediente_numero: f.tipo==="judicial" ? (f.expedienteNumero || f.expediente_numero || null) : null,
           tipo: f.tipo,
           periodos: fmtPeriodos(rangos),
           monto_total: parseFloat(f.monto),
@@ -1986,7 +2005,7 @@ export default function App() {
               <div style={{ fontSize:12, color:"var(--text-muted)", marginBottom:16 }}>Deuda vencida {fmtARS(f.grupo.total)} en {f.grupo.cuotas.length} cuota{f.grupo.cuotas.length!==1?"s":""} de {f.acuerdosViejos.map(a=>a.numero_convenio).join(", ")}.</div>
               <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
                 <Field label="Tipo de convenio">
-                  <select value={f.tipoConvenio} onChange={e=>{ const v=e.target.value; setNuevoConv(x=>({...x, tipoConvenio:v, cuentaPago: localStorage.getItem(`edl_cuenta_${v}`)||"" })); }} style={inputS}>
+                  <select value={f.tipoConvenio} onChange={e=>{ const v=e.target.value; const jud = TIPOS_CONVENIO.find(t=>t.id===v)?.judicial; setNuevoConv(x=>({...x, tipoConvenio:v, cuentaPago: localStorage.getItem(`edl_cuenta_${v}`)||"", tipo: jud ? "judicial" : x.tipo })); }} style={inputS}>
                     {TIPOS_CONVENIO.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
                   </select>
                 </Field>
@@ -2004,6 +2023,22 @@ export default function App() {
                 <Field label="Firma por la empresa"><input value={f.apoderada} onChange={e=>set("apoderada",e.target.value)} style={inputS} placeholder="Nombre y apellido" /></Field>
                 <Field label="Carácter"><input value={f.cargo} onChange={e=>set("cargo",e.target.value)} style={inputS} placeholder="presidente, socio gerente, apoderado" /></Field>
               </div>
+              {TIPOS_CONVENIO.find(t=>t.id===f.tipoConvenio)?.judicial && (<>
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:14 }}>
+                  <Field label="Juzgado y secretaría"><input value={f.juzgado} onChange={e=>set("juzgado",e.target.value)} style={inputS} placeholder="Ej: J.F.L.Z N° 3 Sec. 8" /></Field>
+                  <Field label="Expediente"><input value={f.expedienteNumero} onChange={e=>set("expedienteNumero",e.target.value)} style={inputS} placeholder="Ej: 59716/17" /></Field>
+                  <Field label="DNI de quien firma (opcional, no se guarda)"><input value={f.dniRepresentante} onChange={e=>set("dniRepresentante",e.target.value)} style={inputS} placeholder="Ej: 16.826.920" /></Field>
+                </div>
+                <Field label="Autos"><input value={f.autos ?? autosPorDefecto(TIPOS_CONVENIO.find(t=>t.id===f.tipoConvenio), f.nombre)} onChange={e=>set("autos",e.target.value)} style={{ ...inputS, marginBottom:14 }} /></Field>
+                <div style={{ display:"grid", gridTemplateColumns:"90px 1fr 1fr", gap:14, marginBottom:14 }}>
+                  <Field label="Patrocinio">
+                    <select value={f.patrocinanteTrato} onChange={e=>set("patrocinanteTrato",e.target.value)} style={inputS}><option>Dr.</option><option>Dra.</option></select>
+                  </Field>
+                  <Field label="Abogado de la empresa (opcional)"><input value={f.patrocinante} onChange={e=>set("patrocinante",e.target.value)} style={inputS} placeholder="Nombre y apellido" /></Field>
+                  <Field label="Su matrícula"><input value={f.patrocinanteMatricula} onChange={e=>set("patrocinanteMatricula",e.target.value)} style={inputS} placeholder="Ej: T° 18 F° 318 C.A.L.Z." /></Field>
+                </div>
+                <Field label="Intereses por pago fuera de término (opcional)"><input value={f.periodosIntereses} onChange={e=>set("periodosIntereses",e.target.value)} style={{ ...inputS, marginBottom:14 }} placeholder="Ej: Octubre 2015" /></Field>
+              </>)}
 
               <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", margin:"6px 0 8px" }}>Períodos del convenio</div>
               <div style={{ background:"var(--bg-elevated)", borderRadius:8, padding:"10px 12px", marginBottom:14 }}>

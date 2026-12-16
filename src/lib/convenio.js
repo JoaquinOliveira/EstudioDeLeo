@@ -8,13 +8,14 @@ export const TIPOS_CONVENIO = [
   { id:"aportesconvenio", plantilla:true, label:"OSPSA, aportes y contribuciones", acreedora:"OBRA SOCIAL DEL PERSONAL DE LA SANIDAD ARGENTINA (OSPSA)", concepto:"aportes y contribuciones" },
   { id:"108", plantilla:true, label:"FATSA, aportes convencionales y contribuciones extraordinarias 108/75", acreedora:"FEDERACIÓN DE ASOCIACIONES DE TRABAJADORES DE LA SANIDAD ARGENTINA (FATSA)", concepto:"aportes convencionales y contribuciones extraordinarias (CCT 108/75)" },
   { id:"108 cuota soli", plantilla:true, label:"FATSA, cuota solidaridad 108/75", acreedora:"FEDERACIÓN DE ASOCIACIONES DE TRABAJADORES DE LA SANIDAD ARGENTINA (FATSA)", concepto:"cuota de solidaridad (CCT 108/75)" },
+  { id:"judicial lomas", plantilla:true, judicial:true, label:"OSPSA judicial, Lomas de Zamora", acreedora:"OBRA SOCIAL DEL PERSONAL DE LA SANIDAD ARGENTINA (OSPSA)", concepto:"aportes y contribuciones", autosActora:"O.S. PERS. DE LA SANIDAD ARGENTINA", autosObjeto:"EJECUCION LEY 23.660" },
   { id:"122", label:"FATSA, cuota solidaridad 122/75", acreedora:"FEDERACIÓN DE ASOCIACIONES DE TRABAJADORES DE LA SANIDAD ARGENTINA (FATSA)", concepto:"cuota de solidaridad (CCT 122/75)" },
   { id:"122ce", label:"FATSA, cuota solidaridad y contribuciones extraordinarias 122/75", acreedora:"FEDERACIÓN DE ASOCIACIONES DE TRABAJADORES DE LA SANIDAD ARGENTINA (FATSA)", concepto:"cuota de solidaridad y contribuciones extraordinarias (CCT 122/75)" },
 ];
 
 export const FIRMANTES = [
-  { id:"ana", label:"Ana", may:"ANA MARIA DE LEO", nom:"Ana María De Leo", texto:"ANA MARIA DE LEO, abogada, (Tº 23 Fº 934 C.S.J.N.)", corto:"Dra. Ana María De Leo" },
-  { id:"agus", label:"Agus", may:"MARIA AGUSTINA LABOURDETTE", nom:"María Agustina Labourdette", texto:"MARIA AGUSTINA LABOURDETTE, abogada, (Tº 119 Fº 05 C.P.A.C.F.)", corto:"Dra. María Agustina Labourdette" },
+  { id:"ana", label:"Ana", may:"ANA MARIA DE LEO", nom:"Ana María De Leo", texto:"ANA MARIA DE LEO, abogada, (Tº 23 Fº 934 C.S.J.N.)", matricula:"T° 23 Fº 924 C.S.J.N.", apellido:"De Leo", corto:"Dra. Ana María De Leo" },
+  { id:"agus", label:"Agus", may:"MARIA AGUSTINA LABOURDETTE", nom:"María Agustina Labourdette", texto:"MARIA AGUSTINA LABOURDETTE, abogada, (Tº 119 Fº 05 C.P.A.C.F.)", matricula:"T° 119 F° 05 C.P.A.C.F.", apellido:"Labourdette", corto:"Dra. María Agustina Labourdette" },
 ];
 
 // ── Números en letras (castellano, mayúsculas) ──
@@ -136,7 +137,11 @@ export function fechaVenceConvenio(iso) {
   return `${d} de ${MESES[m-1]} de ${y}`;
 }
 
-// Junta los meses elegidos por año: "Junio a Diciembre 2025 y Enero a Marzo 2026"
+// Junta los meses elegidos por año: "Enero a Julio, Septiembre y Noviembre 2015 y Marzo 2016"
+function unirLista(partes, sep = ", ") {
+  if (partes.length <= 1) return partes.join("");
+  return partes.slice(0,-1).join(sep) + " y " + partes[partes.length-1];
+}
 export function periodosConvenio(rangos) {
   const meses = new Set(), textos = [];
   for (const r of rangos || []) {
@@ -150,12 +155,17 @@ export function periodosConvenio(rangos) {
     if (ult && k === ult.hasta + 1 && Math.floor(k/12) === Math.floor(ult.desde/12)) ult.hasta = k;
     else tramos.push({ desde:k, hasta:k });
   }
-  const partes = tramos.map(t => {
+  const porAnio = [];
+  for (const t of tramos) {
     const anio = Math.floor(t.desde/12), a = MESES[t.desde%12], b = MESES[t.hasta%12];
-    return t.desde === t.hasta ? `${a} ${anio}` : `${a} a ${b} ${anio}`;
-  }).concat(textos);
-  if (partes.length <= 1) return partes.join("");
-  return partes.slice(0,-1).join(", ") + " y " + partes[partes.length-1];
+    const txt = t.desde === t.hasta ? a : `${a} a ${b}`;
+    const ult = porAnio[porAnio.length-1];
+    if (ult && ult.anio === anio) ult.partes.push(txt); else porAnio.push({ anio, partes:[txt] });
+  }
+  const grupos = porAnio.map(g => `${unirLista(g.partes)} ${g.anio}`).concat(textos);
+  // Si un año ya tiene su propio "y", los años se separan con ", y" para que se lea claro
+  if (grupos.length > 1 && porAnio.some(g => g.partes.length > 1)) return grupos.slice(0,-1).join(", ") + ", y " + grupos[grupos.length-1];
+  return unirLista(grupos);
 }
 
 export function cantidadMesesPeriodos(rangos) {
@@ -166,6 +176,12 @@ export function cantidadMesesPeriodos(rangos) {
 
 function nombrePropio(s) {
   return String(s || "").toLowerCase().replace(/(^|[\s.\-'])([a-záéíóúñü])/g, (m, a, b) => a + b.toUpperCase());
+}
+
+// "O.S. PERS. DE LA SANIDAD ARGENTINA c/ EMPRESA s/ EJECUCION LEY 23.660"
+export function autosPorDefecto(tipo, nombre) {
+  if (!tipo?.autosActora) return "";
+  return `${tipo.autosActora} c/ ${(nombre || "").toUpperCase()} s/ ${tipo.autosObjeto}`;
 }
 
 // Datos con los mismos nombres de campo que usaban las plantillas de la app vieja
@@ -215,6 +231,19 @@ export function datosPlantilla(f) {
     mesFirma: f.fecha ? MESES[parseInt(f.fecha.split("-")[1], 10) - 1] : "",
     anioFirma: f.fecha ? f.fecha.split("-")[0] : "",
     cuentaPago: f.cuentaPago || "[cuenta para el depósito]",
+    // Convenio judicial (Lomas de Zamora)
+    juzgado: f.juzgado || "",
+    expedienteNumero: f.expedienteNumero || "",
+    autos: f.autos || autosPorDefecto(tipo, f.nombre),
+    firmanteMatricula: firmante.matricula || "",
+    firmanteApellido: firmante.apellido || "",
+    dniRepresentante: (f.dniRepresentante || "").trim(),
+    hayPatrocinio: !!(f.patrocinante || "").trim(),
+    delPatrocinante: f.patrocinanteTrato === "Dra." ? "de la Dra." : "del Dr.",
+    patrocinanteTexto: [(f.patrocinante || "").trim().toUpperCase(), (f.patrocinanteMatricula || "").trim() ? `(${f.patrocinanteMatricula.trim().replace(/^\(|\)$/g, "")})` : ""].filter(Boolean).join(" "),
+    hayIntereses: !!(f.periodosIntereses || "").trim(),
+    periodosIntereses: (f.periodosIntereses || "").trim(),
+    losPeriodosInt: /,| a | y /i.test(f.periodosIntereses || "") ? "los períodos" : "el período",
   };
 }
 
