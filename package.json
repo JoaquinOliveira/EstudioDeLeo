@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
+    "docxtemplater": "^3.71.3",
+    "pizzip": "^3.3.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },
