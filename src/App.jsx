@@ -1527,7 +1527,7 @@ export default function App() {
                 <button onClick={exportarCsv} disabled={!impagosFiltrados.length} style={{ ...btnG, padding:"6px 12px", fontSize:12 }} title="Descargar para abrir en Excel">⬇ Excel</button>
                 <button onClick={exportarPdf} disabled={!impagosFiltrados.length} style={{ ...btnG, padding:"6px 12px", fontSize:12 }} title="Abre la vista para imprimir o guardar como PDF">🖨 PDF</button>
               </div>
-              <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:20 }}>
+              <div className="edl-kpis edl-kpis-imp" style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:20 }}>
                 {[
                   { label:"Cuotas vencidas", value: impagosFiltrados.length },
                   { label:"Total adeudado", value: fmtARS(impagosTotal), red:true },

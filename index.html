@@ -74,6 +74,10 @@
     .edl-m input, .edl-m select, .edl-m textarea { font-size: 16px !important; }
     .edl-m .edl-contenido > div > div[style*="display: flex"][style*="justify-content: space-between"] { flex-wrap: wrap; gap: 10px; }
     .edl-m .edl-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .edl-m .edl-kpis[style*="grid-template-columns"] { gap: 10px !important; margin-bottom: 18px !important; }
+    .edl-m .edl-kpis > div { padding: 14px !important; }
+    .edl-m .edl-kpis-imp > :nth-child(2) { grid-column: 1 / -1; order: -1; }
+    .edl-m .edl-kpis-imp > :last-child:nth-child(odd) { grid-column: auto; }
     .edl-m table.edl-tabla, .edl-m table.edl-tabla tbody { display: block; white-space: normal; overflow: visible; }
     .edl-m table.edl-tabla thead { display: none; }
     .edl-m table.edl-tabla tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
