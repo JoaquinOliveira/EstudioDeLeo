@@ -172,6 +172,26 @@ async function sbInsert(table, data, token) {
   return Array.isArray(d) ? d[0] || null : d;
 }
 
+// Copia completa: baja todas las tablas de a 1000 filas (el tope de Supabase por pedido)
+const TABLAS_COPIA = ["expedientes","contribuyentes","acuerdos","cuotas","recordatorios","seguimientos","reclamos"];
+async function bajarTablaCompleta(tabla, token) {
+  const filas = [];
+  for (let desde = 0; ; desde += 1000) {
+    const r = await fetch(`${SB_URL}/rest/v1/${tabla}?select=*&order=id.asc`, { headers: { ...H(token), "Range-Unit":"items", "Range":`${desde}-${desde + 999}` } });
+    if (checkAuth(r)) throw new Error("sesión vencida");
+    if (!r.ok) throw new Error(`no se pudo leer ${tabla}`);
+    const parte = await r.json();
+    if (!Array.isArray(parte)) throw new Error(`no se pudo leer ${tabla}`);
+    filas.push(...parte);
+    if (parte.length < 1000) return filas;
+  }
+}
+async function armarCopiaCompleta(token) {
+  const datos = {}, filas = {};
+  for (const t of TABLAS_COPIA) { datos[t] = await bajarTablaCompleta(t, token); filas[t] = datos[t].length; }
+  return { estudio:"Estudio Jurídico De Leo", creada:new Date().toISOString(), filas, datos };
+}
+
 // Lista de textos para filtros in.(...) de PostgREST, con comillas y escapes
 function inLista(nombres) {
   return encodeURIComponent(nombres.map(n => `"${String(n).replace(/\\/g,"\\\\").replace(/"/g,'\\"')}"`).join(","));
@@ -548,6 +568,21 @@ export default function App() {
   function handleLogin(t, u) {
     sesion.set("sb_token", t);
     setToken(t); setUser(u);
+  }
+
+  const [copiando, setCopiando] = useState(false);
+  async function descargarCopiaCompleta() {
+    if (copiando) return;
+    setCopiando(true);
+    try {
+      const copia = await armarCopiaCompleta(token);
+      const blob = new Blob([JSON.stringify(copia)], { type:"application/json" });
+      descargarBlob(blob, `Copia completa De Leo ${hoyLocal()}.json`);
+      const total = Object.values(copia.filas).reduce((a,b)=>a+b,0);
+      showToast(`Copia descargada, ${total.toLocaleString("es-AR")} filas`);
+    } catch (e) {
+      showToast(`No se pudo armar la copia (${e.message})`, "error");
+    } finally { setCopiando(false); }
   }
 
   function handleLogout() {
@@ -1290,6 +1325,7 @@ export default function App() {
         </div>
         <div className="edl-menu-pie" style={{ flexShrink:0, padding:celular?"12px 16px calc(14px + env(safe-area-inset-bottom))":"12px 16px 14px", borderTop:"1px solid var(--border)", background:"var(--bg-panel)", display:"flex", flexDirection:"column", gap:8 }}>
           <ThemeToggle dark={dark} onToggle={()=>setDark(d=>!d)} />
+          <button onClick={descargarCopiaCompleta} disabled={copiando} title="Baja todas las tablas del estudio en un archivo para guardar aparte" style={{ ...btnG, width:"100%", fontSize:12.5, display:"flex", alignItems:"center", justifyContent:"center", gap:6, opacity:copiando?0.6:1 }}>{copiando ? "Armando copia…" : "⬇ Copia completa"}</button>
           <button onClick={handleLogout} style={{ ...btnG, width:"100%", fontSize:12.5, display:"flex", alignItems:"center", justifyContent:"center", gap:6 }}>↩ Cerrar sesión</button>
         </div>
       </aside>
