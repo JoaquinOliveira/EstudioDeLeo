@@ -87,13 +87,27 @@ function setUnauthHandler(fn) { _onUnauth = fn; }
 // sacaba a la persona de la app sin decir nada (por ejemplo al guardar un convenio).
 function checkAuth(r) { if (r.status === 401) { _onUnauth?.(); return true; } return false; }
 
+// La sesión queda guardada en el navegador (localStorage), así refrescar la página, abrir otra
+// pestaña o reabrir la app instalada en el celu no pide entrar de nuevo. Se borra con Cerrar sesión.
+const sesion = {
+  get(k) {
+    try {
+      let v = localStorage.getItem(k);
+      if (!v) { v = sessionStorage.getItem(k); if (v) { localStorage.setItem(k, v); sessionStorage.removeItem(k); } }
+      return v;
+    } catch { return null; }
+  },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  borrar() { for (const k of ["sb_token","sb_refresh"]) { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch {} } },
+};
+
 // La sesión de Supabase dura una hora. Antes, pasada la hora, la app sacaba a la persona en
 // medio de lo que estuviera haciendo. Ahora renueva la sesión sola con el refresh token.
 let _onNewToken = null;
 function setNewTokenHandler(fn) { _onNewToken = fn; }
 let _renovando = null;
 async function renovarSesion() {
-  const rt = sessionStorage.getItem("sb_refresh");
+  const rt = sesion.get("sb_refresh");
   if (!rt) return null;
   if (!_renovando) {
     _renovando = fetch(`${SB_URL}/auth/v1/token?grant_type=refresh_token`, {
@@ -101,8 +115,8 @@ async function renovarSesion() {
     }).then(r => r.ok ? r.json() : null).catch(() => null).then(d => {
       _renovando = null;
       if (!d?.access_token) return null;
-      sessionStorage.setItem("sb_token", d.access_token);
-      if (d.refresh_token) sessionStorage.setItem("sb_refresh", d.refresh_token);
+      sesion.set("sb_token", d.access_token);
+      if (d.refresh_token) sesion.set("sb_refresh", d.refresh_token);
       _onNewToken?.(d.access_token);
       return d.access_token;
     });
@@ -190,35 +204,104 @@ function Toast({ msg, type, visible }) {
   return <div className="edl-toast" style={{ position:"fixed", bottom:28, right:28, background:type==="error"?"#dc2626":"#16a34a", color:"#fff", padding:"14px 20px", borderRadius:8, fontSize:13.5, fontWeight:500, zIndex:999, transform:visible?"translateY(0)":"translateY(80px)", opacity:visible?1:0, transition:"all 0.3s ease", pointerEvents:"none" }}>{msg}</div>;
 }
 
-// Ventanas abiertas, de la más vieja a la más nueva: Escape cierra solo la de arriba
+// Ventanas abiertas, de la más vieja a la más nueva. Escape, el botón Atrás del celu o del
+// navegador, y deslizar con el dedo cierran solo la de arriba.
 const modalesAbiertos = [];
+let tokModal = 0;
+let ignorarPop = 0;
+let alVolverAtras = null; // la app lo usa para seguir la dirección (#/expedientes, etc.)
+const esCelular = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 760px)").matches;
 if (typeof window !== "undefined") {
   window.addEventListener("keydown", e => {
     if (e.key !== "Escape" || !modalesAbiertos.length) return;
     e.preventDefault();
-    modalesAbiertos[modalesAbiertos.length - 1].current?.();
+    modalesAbiertos[modalesAbiertos.length - 1].cerrar.current?.();
   });
+  window.addEventListener("popstate", e => {
+    if (ignorarPop > 0) { ignorarPop--; return; }
+    const tok = e.state?.edlModal || 0;
+    for (let i = modalesAbiertos.length - 1; i >= 0; i--) {
+      const m = modalesAbiertos[i];
+      if (m.tok > tok) { m.desdeAtras = true; m.cerrar.current?.(); } else break;
+    }
+    alVolverAtras?.();
+  });
+}
+
+// ¿El dedo empezó sobre algo que se desplaza de costado (una tabla ancha)?
+function enScrollHorizontal(el, tope) {
+  for (let n = el; n && n !== tope && n !== document.body; n = n.parentElement) {
+    if (n.scrollWidth > n.clientWidth + 2) {
+      const ox = getComputedStyle(n).overflowX;
+      if (ox === "auto" || ox === "scroll") return true;
+    }
+    if (n.tagName === "INPUT" || n.tagName === "TEXTAREA" || n.tagName === "SELECT") return true;
+  }
+  return false;
 }
 
 function Modal({ open, onClose, title, children, width=700 }) {
   const cerrar = useRef(onClose);
   cerrar.current = onClose;
+  const caja = useRef(null);
+  const dedo = useRef(null);
   useEffect(() => {
     if (!open) return;
-    modalesAbiertos.push(cerrar);
+    const entrada = { tok: ++tokModal, cerrar, desdeAtras: false };
+    modalesAbiertos.push(entrada);
+    try { history.pushState({ ...(history.state || {}), edlModal: entrada.tok }, ""); } catch {}
     document.body.style.overflow = "hidden";
     return () => {
-      const i = modalesAbiertos.indexOf(cerrar);
+      const i = modalesAbiertos.indexOf(entrada);
       if (i >= 0) modalesAbiertos.splice(i, 1);
       if (!modalesAbiertos.length) document.body.style.overflow = "";
+      if (!entrada.desdeAtras) setTimeout(() => {
+        if (history.state?.edlModal === entrada.tok) { ignorarPop++; history.back(); }
+      }, 0);
     };
   }, [open]);
+
+  // Deslizar con el dedo (celular): hacia la derecha cierra, o hacia abajo desde la parte de arriba
+  function tocar(e) {
+    if (!esCelular() || e.touches.length !== 1) { dedo.current = null; return; }
+    const t = e.touches[0];
+    const desdeCabeza = !!e.target.closest?.(".edl-modal-cabeza");
+    const desdeBorde = t.clientX < 30;
+    if (!desdeBorde && !desdeCabeza && enScrollHorizontal(e.target, caja.current)) { dedo.current = null; return; }
+    dedo.current = { x: t.clientX, y: t.clientY, t: Date.now(), modo: null, desdeCabeza, dx: 0, dy: 0 };
+  }
+  function mover(e) {
+    const d = dedo.current; if (!d || !caja.current) return;
+    const t = e.touches[0]; d.dx = t.clientX - d.x; d.dy = t.clientY - d.y;
+    if (!d.modo) {
+      if (Math.abs(d.dx) > 12 && d.dx > 0 && Math.abs(d.dx) > Math.abs(d.dy) * 1.4) d.modo = "x";
+      else if (d.desdeCabeza && d.dy > 12 && d.dy > Math.abs(d.dx) * 1.4) d.modo = "y";
+      else if (Math.abs(d.dy) > 12 || Math.abs(d.dx) > 12) { dedo.current = null; return; }
+      else return;
+    }
+    caja.current.style.transition = "none";
+    caja.current.style.transform = d.modo === "x" ? `translateX(${Math.max(0, d.dx)}px)` : `translateY(${Math.max(0, d.dy)}px)`;
+  }
+  function soltar() {
+    const d = dedo.current; dedo.current = null;
+    const el = caja.current; if (!d || !d.modo || !el) return;
+    const dist = d.modo === "x" ? d.dx : d.dy;
+    const rapido = dist / Math.max(1, Date.now() - d.t) > 0.6;
+    el.style.transition = "transform 0.2s ease";
+    if (dist > 110 || (rapido && dist > 40)) {
+      el.style.transform = d.modo === "x" ? "translateX(105%)" : "translateY(105%)";
+      setTimeout(() => cerrar.current?.(), 170);
+    } else {
+      el.style.transform = "";
+    }
+  }
+
   if (!open) return null;
   return (
     <div className="edl-modal-fondo" onClick={onClose} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", backdropFilter:"blur(4px)" }}>
-      <div className="edl-modal" role="dialog" aria-modal="true" onClick={e=>e.stopPropagation()} style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:14, width, maxWidth:"95vw", maxHeight:"90vh", display:"flex", flexDirection:"column", overflow:"hidden" }}>
+      <div ref={caja} className="edl-modal" role="dialog" aria-modal="true" onClick={e=>e.stopPropagation()} onTouchStart={tocar} onTouchMove={mover} onTouchEnd={soltar} onTouchCancel={soltar} style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:14, width, maxWidth:"95vw", maxHeight:"90vh", display:"flex", flexDirection:"column", overflow:"hidden" }}>
         <div className="edl-modal-cabeza" style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:12, padding:"26px 32px 18px", borderBottom:"1px solid var(--border)", flexShrink:0 }}>
-          <div style={{ fontFamily:"Playfair Display,serif", fontSize:22, fontWeight:700, color:"var(--text-primary)" }}>{title}</div>
+          <div style={{ fontFamily:"Playfair Display,serif", fontSize:22, fontWeight:700, color:"var(--text-primary)", minWidth:0, overflowWrap:"anywhere" }}>{title}</div>
           <button className="edl-modal-cerrar" onClick={onClose} aria-label="Cerrar" title="Cerrar (Esc)" style={{ background:"var(--bg-elevated)", border:"1px solid var(--border)", borderRadius:8, color:"var(--text-secondary)", fontSize:22, cursor:"pointer", width:36, height:36, lineHeight:1, flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center" }}>×</button>
         </div>
         <div className="edl-modal-cuerpo" style={{ overflowY:"auto", padding:"22px 32px 32px", flex:1, overscrollBehavior:"contain" }}>
@@ -287,7 +370,7 @@ function Login({ onLogin, dark }) {
       body: JSON.stringify({ email, password: pass })
     });
     const data = await r.json();
-    if (data.access_token) { if (data.refresh_token) sessionStorage.setItem("sb_refresh", data.refresh_token); onLogin(data.access_token, data.user); }
+    if (data.access_token) { if (data.refresh_token) sesion.set("sb_refresh", data.refresh_token); onLogin(data.access_token, data.user); }
     else { setError("Email o contraseña incorrectos"); }
     setLoading(false);
   }
@@ -336,6 +419,22 @@ function useEsCelular() {
   return m;
 }
 
+// Dirección de cada pantalla, así refrescar o compartir el link deja en el mismo lugar
+const RUTA_DE = { dashboard:"inicio", expedientes:"expedientes", contribuyentes:"empresas", acuerdos:"acuerdos" };
+const VISTA_DE = Object.fromEntries(Object.entries(RUTA_DE).map(([v,r]) => [r, v]));
+const ORDEN_VISTAS = ["dashboard","expedientes","contribuyentes","acuerdos"];
+function leerRuta() {
+  const partes = (typeof location !== "undefined" ? location.hash : "").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const r = { view: VISTA_DE[partes[0]] || null, tab: null, detalle: null };
+  for (const p of partes.slice(1)) {
+    if (p === "impagos" || p === "lista") r.tab = p;
+    const m = p.match(/^(exp|emp|acu)-(.+)$/);
+    if (m) r.detalle = { tipo: m[1], id: m[2] };
+  }
+  return r;
+}
+function guardado(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } }
+
 export default function App() {
   const celular = useEsCelular();
   const [menuAbierto, setMenuAbierto] = useState(false);
@@ -346,9 +445,11 @@ export default function App() {
     return () => window.removeEventListener("keydown", f);
   }, [menuAbierto]);
   const [dark, setDark] = useState(() => localStorage.getItem("edl_theme") === "dark");
-  const [token, setToken] = useState(() => sessionStorage.getItem("sb_token") || "");
+  const [token, setToken] = useState(() => sesion.get("sb_token") || "");
   const [user, setUser] = useState(null);
-  const [view, setView] = useState("dashboard");
+  const rutaInicial = useRef(leerRuta());
+  const [view, setView] = useState(() => rutaInicial.current.view || guardado("edl_vista", "dashboard"));
+  const [anim, setAnim] = useState("");
   const [toast, setToast] = useState({ msg:"", type:"ok", visible:false });
   const [search, setSearch] = useState("");
   const [searchTimeout, setSearchTimeout] = useState(null);
@@ -356,7 +457,7 @@ export default function App() {
   const [exps, setExps] = useState([]);
   const [expTotal, setExpTotal] = useState(0);
   const [expPage, setExpPage] = useState(1);
-  const [expFilters, setExpFilters] = useState({ depto:"", tipo:"", estado:"" });
+  const [expFilters, setExpFilters] = useState(() => guardado("edl_filtros_exp", { depto:"", tipo:"", estado:"" }));
   const [expSearch, setExpSearch] = useState("");
   const [expLoading, setExpLoading] = useState(false);
   const [selectedExp, setSelectedExp] = useState(null);
@@ -389,14 +490,14 @@ export default function App() {
   const [selectedAcuerdo, setSelectedAcuerdo] = useState(null);
   const [editingAcuerdo, setEditingAcuerdo] = useState(false);
   const [acuerdoForm, setAcuerdoForm] = useState({});
-  const [showArchivados, setShowArchivados] = useState(false);
+  const [showArchivados, setShowArchivados] = useState(() => guardado("edl_archivados", false));
   const [acuerdoSearch, setAcuerdoSearch] = useState("");
   const [showNewAcuerdo, setShowNewAcuerdo] = useState(false);
   const [newAcuerdoForm, setNewAcuerdoForm] = useState({tipo:"extrajudicial", cantidad_cuotas:1});
   const [cuotas, setCuotas] = useState([]);
   const [cuotasForm, setCuotasForm] = useState([]);
   const [acuerdoExpOptions, setAcuerdoExpOptions] = useState([]);
-  const [acuerdoTab, setAcuerdoTab] = useState("lista");
+  const [acuerdoTab, setAcuerdoTab] = useState(() => rutaInicial.current.tab || "lista");
   const [cuotasEdit, setCuotasEdit] = useState([]);
   const [guardandoAcuerdo, setGuardandoAcuerdo] = useState(false);
   const [reclamosPorCont, setReclamosPorCont] = useState({});
@@ -409,6 +510,7 @@ export default function App() {
   const [impagos, setImpagos] = useState([]);
   const [impagosLoading, setImpagosLoading] = useState(false);
   const [impagosTipo, setImpagosTipo] = useState("");
+  const menuRef = useRef(null);
   const [showNewRec, setShowNewRec] = useState(false);
   const [newRecForm, setNewRecForm] = useState({});
 
@@ -416,7 +518,7 @@ export default function App() {
   useEffect(() => {
     setNewTokenHandler(t => setToken(t));
     setUnauthHandler(() => {
-      sessionStorage.removeItem("sb_token"); sessionStorage.removeItem("sb_refresh");
+      sesion.borrar();
       setToken(""); setUser(null);
     });
   }, []);
@@ -444,14 +546,93 @@ export default function App() {
   }
 
   function handleLogin(t, u) {
-    sessionStorage.setItem("sb_token", t);
+    sesion.set("sb_token", t);
     setToken(t); setUser(u);
   }
 
   function handleLogout() {
-    sessionStorage.removeItem("sb_token"); sessionStorage.removeItem("sb_refresh");
+    sesion.borrar();
     setToken(""); setUser(null);
   }
+
+  // ── DIRECCIÓN, MEMORIA Y GESTOS ──
+  useEffect(() => { try { localStorage.setItem("edl_vista", JSON.stringify(view)); } catch {} }, [view]);
+  useEffect(() => { try { localStorage.setItem("edl_filtros_exp", JSON.stringify(expFilters)); } catch {} }, [expFilters]);
+  useEffect(() => { try { localStorage.setItem("edl_archivados", JSON.stringify(showArchivados)); } catch {} }, [showArchivados]);
+
+  // La dirección sigue a la pantalla: #/expedientes, #/acuerdos/impagos, #/empresas/emp-<id>
+  useEffect(() => {
+    const base = "#/" + RUTA_DE[view] + (view === "acuerdos" && acuerdoTab === "impagos" ? "/impagos" : "");
+    let h = base;
+    if (selectedAcuerdo?.id) h += "/acu-" + selectedAcuerdo.id;
+    else if (selectedExp?.id) h += "/exp-" + selectedExp.id;
+    else if (selectedCont?.id) h += "/emp-" + selectedCont.id;
+    if (location.hash === h) return;
+    const baseActual = location.hash.replace(/\/(exp|emp|acu)-[^/]+$/, "");
+    try {
+      if (baseActual && baseActual !== base) history.pushState({ edlModal: history.state?.edlModal }, "", h);
+      else history.replaceState(history.state, "", h);
+    } catch {}
+  }, [view, acuerdoTab, selectedExp?.id, selectedCont?.id, selectedAcuerdo?.id]);
+
+  // Atrás del navegador o del celu: vuelve a la pantalla anterior
+  useEffect(() => {
+    alVolverAtras = () => {
+      const r = leerRuta();
+      if (r.view) setView(r.view);
+      if (r.view === "acuerdos") setAcuerdoTab(r.tab || "lista");
+    };
+    return () => { alVolverAtras = null; };
+  }, []);
+
+  // Si la dirección trae un expediente, empresa o acuerdo, se abre al entrar
+  useEffect(() => {
+    const d = rutaInicial.current.detalle;
+    if (!token || !d) return;
+    rutaInicial.current.detalle = null;
+    const id = encodeURIComponent(d.id);
+    (async () => {
+      if (d.tipo === "exp") { const r = await sbGet(`expedientes?id=eq.${id}&select=*&limit=1`, token); if (r[0]) openExp(r[0]); }
+      if (d.tipo === "emp") { const r = await sbGet(`contribuyentes?id=eq.${id}&select=*&limit=1`, token); if (r[0]) openCont(r[0]); }
+      if (d.tipo === "acu") openAcuerdo({ id: d.id });
+    })();
+  }, [token]);
+
+  function irA(v, dir) {
+    setAnim(dir || ""); setView(v); setSearch(""); setExpSearch(""); setContSearch("");
+    window.scrollTo(0, 0);
+    if (dir) setTimeout(() => setAnim(""), 320);
+  }
+
+  // Gestos del celu: desde el borde izquierdo abre el menú, hacia la izquierda lo cierra,
+  // y deslizar de costado sobre la pantalla pasa a la sección de al lado
+  const viewRef = useRef(view); viewRef.current = view;
+  const menuAbiertoRef = useRef(menuAbierto); menuAbiertoRef.current = menuAbierto;
+  useEffect(() => {
+    if (!celular) return;
+    let d = null;
+    const empieza = e => {
+      d = null;
+      if (e.touches.length !== 1 || modalesAbiertos.length) return;
+      const t = e.touches[0];
+      if (menuAbiertoRef.current) { d = { x:t.clientX, y:t.clientY, tipo:"cerrarMenu" }; return; }
+      if (t.clientX < 26) { d = { x:t.clientX, y:t.clientY, tipo:"abrirMenu" }; return; }
+      if (e.target.closest?.(".edl-barra") || enScrollHorizontal(e.target, null)) return;
+      d = { x:t.clientX, y:t.clientY, tipo:"seccion" };
+    };
+    const termina = e => {
+      if (!d) return;
+      const t = e.changedTouches[0]; const dx = t.clientX - d.x, dy = t.clientY - d.y; const tipo = d.tipo; d = null;
+      if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+      if (tipo === "cerrarMenu") { if (dx < 0) setMenuAbierto(false); return; }
+      if (tipo === "abrirMenu") { if (dx > 0) setMenuAbierto(true); return; }
+      const i = ORDEN_VISTAS.indexOf(viewRef.current); const j = i + (dx < 0 ? 1 : -1);
+      if (i >= 0 && j >= 0 && j < ORDEN_VISTAS.length) irA(ORDEN_VISTAS[j], dx < 0 ? "der" : "izq");
+    };
+    document.addEventListener("touchstart", empieza, { passive:true });
+    document.addEventListener("touchend", termina, { passive:true });
+    return () => { document.removeEventListener("touchstart", empieza); document.removeEventListener("touchend", termina); };
+  }, [celular]);
 
   // ── DASHBOARD ──
   useEffect(() => { if (token && view==="dashboard") loadDash(); }, [view, token]);
@@ -1062,15 +1243,16 @@ export default function App() {
 
       {/* SIDEBAR (en el celular, menú que se abre desde el costado) */}
       {celular && menuAbierto && <div onClick={()=>setMenuAbierto(false)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.45)", zIndex:150 }} />}
-      <aside style={{ width:celular?272:240, minHeight:"100vh", background:"var(--bg-panel)", borderRight:"1px solid var(--border)", display:"flex", flexDirection:"column", position:"fixed", top:0, left:0, zIndex:celular?160:100, ...(celular ? { height:"100dvh", overflowY:"auto", transform:menuAbierto?"translateX(0)":"translateX(-105%)", transition:"transform 0.22s ease", boxShadow:menuAbierto?"0 0 40px rgba(0,0,0,0.3)":"none" } : {}) }}>
-        <div style={{ padding:"28px 24px 20px", borderBottom:"1px solid var(--border)" }}>
+      <aside ref={menuRef} className="edl-menu" style={{ width:celular?272:240, height:"100dvh", background:"var(--bg-panel)", borderRight:"1px solid var(--border)", display:"flex", flexDirection:"column", position:"fixed", top:0, left:0, zIndex:celular?160:100, overflow:"hidden", ...(celular ? { transform:menuAbierto?"translateX(0)":"translateX(-105%)", transition:"transform 0.22s ease", boxShadow:menuAbierto?"0 0 40px rgba(0,0,0,0.3)":"none", paddingTop:"env(safe-area-inset-top)" } : {}) }}>
+        <div style={{ padding:"22px 24px 16px", borderBottom:"1px solid var(--border)", flexShrink:0 }}>
           <div style={{ fontFamily:"Playfair Display,serif", fontSize:15, fontWeight:700, color:"var(--accent)", lineHeight:1.3 }}>Estudio Jurídico<br/>De Leo</div>
           <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, color:"var(--text-muted)", letterSpacing:"0.15em", textTransform:"uppercase", marginTop:4 }}>Sistema de Gestión</div>
         </div>
-        <nav onClick={()=>celular && setMenuAbierto(false)} style={{ padding:"16px 12px", flex:1 }}>
+        <div className="edl-menu-medio" style={{ flex:1, minHeight:0, overflowY:"auto", overscrollBehavior:"contain" }}>
+        <nav onClick={()=>celular && setMenuAbierto(false)} style={{ padding:"14px 12px 8px" }}>
           <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, letterSpacing:"0.2em", textTransform:"uppercase", color:"var(--text-muted)", padding:"0 12px", marginBottom:8 }}>Principal</div>
           {[{id:"dashboard",icon:"⚖️",label:"Dashboard"},{id:"expedientes",icon:"📋",label:"Expedientes"},{id:"contribuyentes",icon:"🏢",label:"Contribuyentes"},{id:"acuerdos",icon:"🤝",label:"Acuerdos"}].map(item=>(
-            <div key={item.id} onClick={()=>{ setView(item.id); setSearch(""); setExpSearch(""); setContSearch(""); }} style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 12px", borderRadius:6, cursor:"pointer", fontSize:13.5, color:view===item.id?"var(--accent)":"var(--text-secondary)", background:view===item.id?"var(--accent-dim)":"none", marginBottom:2 }}>
+            <div key={item.id} onClick={()=>{ irA(item.id); setMenuAbierto(false); }} style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 12px", borderRadius:6, cursor:"pointer", fontSize:13.5, color:view===item.id?"var(--accent)":"var(--text-secondary)", background:view===item.id?"var(--accent-dim)":"none", marginBottom:2 }}>
               <span style={{ fontSize:15, width:18, textAlign:"center" }}>{item.icon}</span>
               <span style={{ flex:1 }}>{item.label}</span>
               {item.id==="acuerdos" && impagos.length>0 && (
@@ -1096,7 +1278,7 @@ export default function App() {
               <span style={{ fontSize:15, width:18, textAlign:"center" }}>➕</span> Nuevo Acuerdo
           </div>
         </nav>
-        <div style={{ padding:16, borderTop:"1px solid var(--border)" }}>
+        <div style={{ padding:"12px 16px 16px", borderTop:"1px solid var(--border)" }}>
           <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, letterSpacing:"0.15em", textTransform:"uppercase", color:"var(--text-muted)", marginBottom:8 }}>Jurisdicciones</div>
           {Object.entries(dark ? DEPTO_COLORS_DARK : DEPTO_COLORS).slice(0,8).map(([d,c])=>(
             <div key={d} onClick={()=>{ setView("expedientes"); setExpFilters(f=>({...f,depto:f.depto===d?"":d})); setExpPage(1); setMenuAbierto(false); }} style={{ display:"flex", alignItems:"center", gap:7, marginBottom:5, cursor:"pointer" }}>
@@ -1104,12 +1286,11 @@ export default function App() {
               <span style={{ fontSize:11, color:expFilters.depto===d?c.text:"var(--text-muted)" }}>{d}</span>
             </div>
           ))}
-          <div style={{ marginTop:12, paddingTop:12, borderTop:"1px solid var(--border)" }}>
-            <ThemeToggle dark={dark} onToggle={()=>setDark(d=>!d)} />
-          </div>
-          <div style={{ marginTop:8 }}>
-            <button onClick={handleLogout} style={{ ...btnG, width:"100%", fontSize:12, justifyContent:"center" }}>Cerrar sesión</button>
-          </div>
+        </div>
+        </div>
+        <div className="edl-menu-pie" style={{ flexShrink:0, padding:celular?"12px 16px calc(14px + env(safe-area-inset-bottom))":"12px 16px 14px", borderTop:"1px solid var(--border)", background:"var(--bg-panel)", display:"flex", flexDirection:"column", gap:8 }}>
+          <ThemeToggle dark={dark} onToggle={()=>setDark(d=>!d)} />
+          <button onClick={handleLogout} style={{ ...btnG, width:"100%", fontSize:12.5, display:"flex", alignItems:"center", justifyContent:"center", gap:6 }}>↩ Cerrar sesión</button>
         </div>
       </aside>
 
@@ -1128,7 +1309,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="edl-contenido" style={{ padding:celular?"14px 12px calc(84px + env(safe-area-inset-bottom))":32, flex:1, minWidth:0 }}>
+        <div key={view} className={"edl-contenido" + (anim ? " edl-entra-" + anim : "")} style={{ padding:celular?"14px 12px calc(84px + env(safe-area-inset-bottom))":32, flex:1, minWidth:0 }}>
 
           {/* DASHBOARD */}
           {view==="dashboard" && dash && (
@@ -1153,7 +1334,7 @@ export default function App() {
                     <span style={{ fontFamily:"Playfair Display,serif", fontSize:15, fontWeight:600, color:"var(--text-primary)" }}>Últimos Expedientes</span>
                     <button onClick={()=>setView("expedientes")} style={{ ...btnG, padding:"5px 12px", fontSize:12 }}>Ver todos →</button>
                   </div>
-                  <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                  <table className="edl-tabla" style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
                     <thead><tr>{["Nº","Empresa","Depto","Tipo","Estado"].map(h=><th key={h} style={thStyle}>{h}</th>)}</tr></thead>
                     <tbody>
                       {dash.recent.map(e=>(
@@ -1298,7 +1479,7 @@ export default function App() {
               <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
                 {expLoading ? <div style={{ padding:40, textAlign:"center", color:"var(--text-muted)" }}>Cargando...</div> : (
                   <div style={{ overflowX:"auto" }}>
-                    <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                    <table className="edl-tabla" style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
                       <thead><tr>{["Nº Expediente","Empresa","Jurisdicción","Juzgado","Tipo","Estado","Monto Reclamado"].map(h=><th key={h} style={thStyle}>{h}</th>)}</tr></thead>
                       <tbody>
                         {exps.length===0 ? <tr><td colSpan={7} style={{ padding:40, textAlign:"center", color:"var(--text-muted)" }}>Sin resultados</td></tr> :
@@ -1390,7 +1571,7 @@ export default function App() {
                         : "Sin reclamos registrados"}
                     </span>
                   </div>
-                  <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                  <table className="edl-tabla" style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
                     <thead><tr>{["Convenio","Expediente","Cuota","Venció","Atraso","Monto",""].map(h=><th key={h} style={{ ...thStyle, padding:"8px 16px" }}>{h}</th>)}</tr></thead>
                     <tbody>
                       {g.cuotas.map(c=>{
@@ -1428,7 +1609,7 @@ export default function App() {
                 <button onClick={()=>{ setShowNewAcuerdo(true); setCuotasForm(buildCuotasForm(1,"")); }} style={{ ...btnP, padding:"7px 14px", fontSize:13 }}>＋ Nuevo acuerdo</button>
               </div>
               <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
-                <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                <table className="edl-tabla" style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
                   <thead><tr>{["Nº Convenio","Contribuyente","Expediente","Tipo","Períodos","Monto Total","Cuotas"].map(h=><th key={h} style={thStyle}>{h}</th>)}</tr></thead>
                   <tbody>
                     {acuerdos.length===0
@@ -1460,7 +1641,7 @@ export default function App() {
               </div>
               <div style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:10, overflow:"hidden" }}>
                 {contLoading ? <div style={{ padding:40, textAlign:"center", color:"var(--text-muted)" }}>Cargando...</div> : (
-                  <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                  <table className="edl-tabla" style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
                     <thead><tr>{["Nombre / Empresa","CUIT","Domicilio"].map(h=><th key={h} style={thStyle}>{h}</th>)}</tr></thead>
                     <tbody>
                       {conts.map(c=>(
@@ -1484,7 +1665,7 @@ export default function App() {
       {celular && (
         <nav className="edl-barra" style={{ position:"fixed", left:0, right:0, bottom:0, zIndex:120, background:"var(--bg-panel)", borderTop:"1px solid var(--border)", display:"flex", paddingBottom:"env(safe-area-inset-bottom)", boxShadow:"0 -4px 18px rgba(0,0,0,0.06)" }}>
           {[{id:"dashboard",icon:"⚖️",label:"Inicio"},{id:"expedientes",icon:"📋",label:"Expedientes"},{id:"contribuyentes",icon:"🏢",label:"Empresas"},{id:"acuerdos",icon:"🤝",label:"Acuerdos"}].map(item=>(
-            <button key={item.id} onClick={()=>{ setView(item.id); setSearch(""); setExpSearch(""); setContSearch(""); window.scrollTo(0,0); }} style={{ flex:1, background:"none", border:"none", padding:"8px 2px 7px", display:"flex", flexDirection:"column", alignItems:"center", gap:2, cursor:"pointer", color:view===item.id?"var(--accent)":"var(--text-muted)", position:"relative", fontFamily:"DM Sans,sans-serif" }}>
+            <button key={item.id} onClick={()=>irA(item.id)} style={{ flex:1, background:"none", border:"none", padding:"8px 2px 7px", display:"flex", flexDirection:"column", alignItems:"center", gap:2, cursor:"pointer", color:view===item.id?"var(--accent)":"var(--text-muted)", position:"relative", fontFamily:"DM Sans,sans-serif" }}>
               <span style={{ fontSize:19, lineHeight:1, filter:view===item.id?"none":"grayscale(0.6)" }}>{item.icon}</span>
               <span style={{ fontSize:10.5, fontWeight:view===item.id?600:400 }}>{item.label}</span>
               {item.id==="acuerdos" && impagos.length>0 && <span style={{ position:"absolute", top:4, left:"calc(50% + 6px)", background:"#dc2626", color:"#fff", borderRadius:9, padding:"0 5px", fontSize:9.5, fontWeight:700, lineHeight:"15px" }}>{impagos.length}</span>}
