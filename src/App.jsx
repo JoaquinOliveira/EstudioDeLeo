@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { hoyLocal, diasDesde, fmtFecha, sumarMeses } from "./lib/fechas.js";
 import { leerPlantilla, guardarPlantilla, restaurarPlantilla, datosReclamo, completar, linkGmail, linkMailto, linkWhatsapp, telWhatsapp, impagosCsv, impagosHtmlImprimir, ars } from "./lib/reclamos.js";
 import { TIPOS_CONVENIO, FIRMANTES, parsePeriodos, fmtRango, fmtPeriodos, montoEnLetras, descargarBlob, MESES, periodosConvenio, montoConvenio, autosPorDefecto } from "./lib/convenio.js";
@@ -187,19 +187,43 @@ function Fmonto({ n }) {
 }
 
 function Toast({ msg, type, visible }) {
-  return <div style={{ position:"fixed", bottom:28, right:28, background:type==="error"?"#dc2626":"#16a34a", color:"#fff", padding:"14px 20px", borderRadius:8, fontSize:13.5, fontWeight:500, zIndex:999, transform:visible?"translateY(0)":"translateY(80px)", opacity:visible?1:0, transition:"all 0.3s ease", pointerEvents:"none" }}>{msg}</div>;
+  return <div className="edl-toast" style={{ position:"fixed", bottom:28, right:28, background:type==="error"?"#dc2626":"#16a34a", color:"#fff", padding:"14px 20px", borderRadius:8, fontSize:13.5, fontWeight:500, zIndex:999, transform:visible?"translateY(0)":"translateY(80px)", opacity:visible?1:0, transition:"all 0.3s ease", pointerEvents:"none" }}>{msg}</div>;
+}
+
+// Ventanas abiertas, de la más vieja a la más nueva: Escape cierra solo la de arriba
+const modalesAbiertos = [];
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !modalesAbiertos.length) return;
+    e.preventDefault();
+    modalesAbiertos[modalesAbiertos.length - 1].current?.();
+  });
 }
 
 function Modal({ open, onClose, title, children, width=700 }) {
+  const cerrar = useRef(onClose);
+  cerrar.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    modalesAbiertos.push(cerrar);
+    document.body.style.overflow = "hidden";
+    return () => {
+      const i = modalesAbiertos.indexOf(cerrar);
+      if (i >= 0) modalesAbiertos.splice(i, 1);
+      if (!modalesAbiertos.length) document.body.style.overflow = "";
+    };
+  }, [open]);
   if (!open) return null;
   return (
-    <div onClick={onClose} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", backdropFilter:"blur(4px)" }}>
-      <div onClick={e=>e.stopPropagation()} style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:14, width, maxWidth:"95vw", maxHeight:"90vh", overflowY:"auto", padding:32 }}>
-        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:24 }}>
+    <div className="edl-modal-fondo" onClick={onClose} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", zIndex:200, display:"flex", alignItems:"center", justifyContent:"center", backdropFilter:"blur(4px)" }}>
+      <div className="edl-modal" role="dialog" aria-modal="true" onClick={e=>e.stopPropagation()} style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:14, width, maxWidth:"95vw", maxHeight:"90vh", display:"flex", flexDirection:"column", overflow:"hidden" }}>
+        <div className="edl-modal-cabeza" style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:12, padding:"26px 32px 18px", borderBottom:"1px solid var(--border)", flexShrink:0 }}>
           <div style={{ fontFamily:"Playfair Display,serif", fontSize:22, fontWeight:700, color:"var(--text-primary)" }}>{title}</div>
-          <button onClick={onClose} style={{ background:"none", border:"none", color:"var(--text-muted)", fontSize:24, cursor:"pointer", padding:4, lineHeight:1 }}>×</button>
+          <button className="edl-modal-cerrar" onClick={onClose} aria-label="Cerrar" title="Cerrar (Esc)" style={{ background:"var(--bg-elevated)", border:"1px solid var(--border)", borderRadius:8, color:"var(--text-secondary)", fontSize:22, cursor:"pointer", width:36, height:36, lineHeight:1, flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center" }}>×</button>
         </div>
-        {children}
+        <div className="edl-modal-cuerpo" style={{ overflowY:"auto", padding:"22px 32px 32px", flex:1, overscrollBehavior:"contain" }}>
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -270,7 +294,7 @@ function Login({ onLogin, dark }) {
 
   return (
     <div style={{ minHeight:"100vh", background:"var(--bg-app)", display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <div style={{ width:380, background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:14, padding:40 }}>
+      <div style={{ width:380, maxWidth:"92vw", background:"var(--bg-panel)", border:"1px solid var(--border)", borderRadius:14, padding:"clamp(24px, 6vw, 40px)" }}>
         <div style={{ textAlign:"center", marginBottom:32 }}>
           <div style={{ fontFamily:"Playfair Display,serif", fontSize:24, fontWeight:700, color:"var(--accent)", marginBottom:6 }}>Estudio Jurídico De Leo</div>
           <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.15em", textTransform:"uppercase" }}>Sistema de Gestión</div>
@@ -297,7 +321,30 @@ function Login({ onLogin, dark }) {
 }
 
 // ── MAIN APP ──────────────────────────────────────────────────────────────
+// Celular: pantalla angosta
+const CONSULTA_CELULAR = "(max-width: 760px)";
+function useEsCelular() {
+  const [m, setM] = useState(() => typeof window !== "undefined" && !!window.matchMedia?.(CONSULTA_CELULAR).matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.(CONSULTA_CELULAR);
+    if (!mq) return;
+    const f = () => setM(mq.matches);
+    f();
+    mq.addEventListener ? mq.addEventListener("change", f) : mq.addListener?.(f);
+    return () => { mq.removeEventListener ? mq.removeEventListener("change", f) : mq.removeListener?.(f); };
+  }, []);
+  return m;
+}
+
 export default function App() {
+  const celular = useEsCelular();
+  const [menuAbierto, setMenuAbierto] = useState(false);
+  useEffect(() => {
+    if (!menuAbierto) return;
+    const f = e => { if (e.key === "Escape" && !modalesAbiertos.length) setMenuAbierto(false); };
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, [menuAbierto]);
   const [dark, setDark] = useState(() => localStorage.getItem("edl_theme") === "dark");
   const [token, setToken] = useState(() => sessionStorage.getItem("sb_token") || "");
   const [user, setUser] = useState(null);
@@ -1011,15 +1058,16 @@ export default function App() {
   const fmtARS = n => "ARS " + n.toLocaleString("es-AR",{minimumFractionDigits:2, maximumFractionDigits:2});
 
   return (
-    <div style={{ display:"flex", minHeight:"100vh", background:"var(--bg-app)", color:"var(--text-primary)", fontFamily:"DM Sans,sans-serif" }}>
+    <div className={celular ? "edl-m" : ""} style={{ display:"flex", minHeight:"100vh", background:"var(--bg-app)", color:"var(--text-primary)", fontFamily:"DM Sans,sans-serif" }}>
 
-      {/* SIDEBAR */}
-      <aside style={{ width:240, minHeight:"100vh", background:"var(--bg-panel)", borderRight:"1px solid var(--border)", display:"flex", flexDirection:"column", position:"fixed", top:0, left:0, zIndex:100 }}>
+      {/* SIDEBAR (en el celular, menú que se abre desde el costado) */}
+      {celular && menuAbierto && <div onClick={()=>setMenuAbierto(false)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.45)", zIndex:150 }} />}
+      <aside style={{ width:celular?272:240, minHeight:"100vh", background:"var(--bg-panel)", borderRight:"1px solid var(--border)", display:"flex", flexDirection:"column", position:"fixed", top:0, left:0, zIndex:celular?160:100, ...(celular ? { height:"100dvh", overflowY:"auto", transform:menuAbierto?"translateX(0)":"translateX(-105%)", transition:"transform 0.22s ease", boxShadow:menuAbierto?"0 0 40px rgba(0,0,0,0.3)":"none" } : {}) }}>
         <div style={{ padding:"28px 24px 20px", borderBottom:"1px solid var(--border)" }}>
           <div style={{ fontFamily:"Playfair Display,serif", fontSize:15, fontWeight:700, color:"var(--accent)", lineHeight:1.3 }}>Estudio Jurídico<br/>De Leo</div>
           <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, color:"var(--text-muted)", letterSpacing:"0.15em", textTransform:"uppercase", marginTop:4 }}>Sistema de Gestión</div>
         </div>
-        <nav style={{ padding:"16px 12px", flex:1 }}>
+        <nav onClick={()=>celular && setMenuAbierto(false)} style={{ padding:"16px 12px", flex:1 }}>
           <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, letterSpacing:"0.2em", textTransform:"uppercase", color:"var(--text-muted)", padding:"0 12px", marginBottom:8 }}>Principal</div>
           {[{id:"dashboard",icon:"⚖️",label:"Dashboard"},{id:"expedientes",icon:"📋",label:"Expedientes"},{id:"contribuyentes",icon:"🏢",label:"Contribuyentes"},{id:"acuerdos",icon:"🤝",label:"Acuerdos"}].map(item=>(
             <div key={item.id} onClick={()=>{ setView(item.id); setSearch(""); setExpSearch(""); setContSearch(""); }} style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 12px", borderRadius:6, cursor:"pointer", fontSize:13.5, color:view===item.id?"var(--accent)":"var(--text-secondary)", background:view===item.id?"var(--accent-dim)":"none", marginBottom:2 }}>
@@ -1051,7 +1099,7 @@ export default function App() {
         <div style={{ padding:16, borderTop:"1px solid var(--border)" }}>
           <div style={{ fontFamily:"DM Mono,monospace", fontSize:9, letterSpacing:"0.15em", textTransform:"uppercase", color:"var(--text-muted)", marginBottom:8 }}>Jurisdicciones</div>
           {Object.entries(dark ? DEPTO_COLORS_DARK : DEPTO_COLORS).slice(0,8).map(([d,c])=>(
-            <div key={d} onClick={()=>{ setView("expedientes"); setExpFilters(f=>({...f,depto:f.depto===d?"":d})); setExpPage(1); }} style={{ display:"flex", alignItems:"center", gap:7, marginBottom:5, cursor:"pointer" }}>
+            <div key={d} onClick={()=>{ setView("expedientes"); setExpFilters(f=>({...f,depto:f.depto===d?"":d})); setExpPage(1); setMenuAbierto(false); }} style={{ display:"flex", alignItems:"center", gap:7, marginBottom:5, cursor:"pointer" }}>
               <span style={{ width:8, height:8, borderRadius:"50%", background:c.dot, flexShrink:0 }} />
               <span style={{ fontSize:11, color:expFilters.depto===d?c.text:"var(--text-muted)" }}>{d}</span>
             </div>
@@ -1066,23 +1114,26 @@ export default function App() {
       </aside>
 
       {/* MAIN */}
-      <main style={{ marginLeft:240, flex:1, display:"flex", flexDirection:"column" }}>
-        <div style={{ padding:"18px 32px", borderBottom:"1px solid var(--border)", display:"flex", alignItems:"center", justifyContent:"space-between", background:"var(--bg-panel)", position:"sticky", top:0, zIndex:50 }}>
-          <div style={{ fontFamily:"Playfair Display,serif", fontSize:21, fontWeight:600, color:"var(--text-primary)" }}>
-            {{dashboard:"Dashboard",expedientes:"Expedientes",contribuyentes:"Contribuyentes",acuerdos:"Acuerdos"}[view]||view}
+      <main style={{ marginLeft:celular?0:240, flex:1, minWidth:0, display:"flex", flexDirection:"column" }}>
+        <div className="edl-cabecera" style={{ padding:celular?"10px 14px":"18px 32px", paddingTop:celular?"calc(10px + env(safe-area-inset-top))":undefined, borderBottom:"1px solid var(--border)", display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:celular?"wrap":"nowrap", gap:celular?10:16, background:"var(--bg-panel)", position:"sticky", top:0, zIndex:50 }}>
+          <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+            {celular && <button onClick={()=>setMenuAbierto(true)} aria-label="Abrir menú" style={{ background:"var(--bg-elevated)", border:"1px solid var(--border)", borderRadius:8, width:38, height:38, fontSize:18, color:"var(--text-secondary)", cursor:"pointer" }}>☰</button>}
+            <div style={{ fontFamily:"Playfair Display,serif", fontSize:celular?19:21, fontWeight:600, color:"var(--text-primary)" }}>
+              {{dashboard:"Dashboard",expedientes:"Expedientes",contribuyentes:"Contribuyentes",acuerdos:"Acuerdos"}[view]||view}
+            </div>
           </div>
-          <div style={{ display:"flex", alignItems:"center", gap:8, background:"var(--bg-elevated)", border:"1px solid var(--border)", borderRadius:8, padding:"8px 14px", width:300 }}>
+          <div style={{ display:"flex", alignItems:"center", gap:8, background:"var(--bg-elevated)", border:"1px solid var(--border)", borderRadius:8, padding:"8px 14px", width:celular?"100%":300 }}>
             <span style={{ color:"var(--text-muted)" }}>🔍</span>
             <input value={search} onChange={e=>handleSearch(e.target.value)} placeholder="Buscar expediente, empresa, acuerdo..." style={{ background:"none", border:"none", outline:"none", color:"var(--text-primary)", fontFamily:"DM Sans,sans-serif", fontSize:13, width:"100%" }} />
           </div>
         </div>
 
-        <div style={{ padding:32, flex:1 }}>
+        <div className="edl-contenido" style={{ padding:celular?"14px 12px calc(84px + env(safe-area-inset-bottom))":32, flex:1, minWidth:0 }}>
 
           {/* DASHBOARD */}
           {view==="dashboard" && dash && (
             <div>
-              <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:32 }}>
+              <div className="edl-kpis" style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:32 }}>
                 {[
                   { label:"Expedientes", value:dash.expCount.toLocaleString("es-AR"), sub:"en gestión activa" },
                   { label:"Contribuyentes", value:dash.contCount.toLocaleString("es-AR"), sub:"empresas registradas" },
@@ -1428,6 +1479,23 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {/* Barra de abajo en el celular */}
+      {celular && (
+        <nav className="edl-barra" style={{ position:"fixed", left:0, right:0, bottom:0, zIndex:120, background:"var(--bg-panel)", borderTop:"1px solid var(--border)", display:"flex", paddingBottom:"env(safe-area-inset-bottom)", boxShadow:"0 -4px 18px rgba(0,0,0,0.06)" }}>
+          {[{id:"dashboard",icon:"⚖️",label:"Inicio"},{id:"expedientes",icon:"📋",label:"Expedientes"},{id:"contribuyentes",icon:"🏢",label:"Empresas"},{id:"acuerdos",icon:"🤝",label:"Acuerdos"}].map(item=>(
+            <button key={item.id} onClick={()=>{ setView(item.id); setSearch(""); setExpSearch(""); setContSearch(""); window.scrollTo(0,0); }} style={{ flex:1, background:"none", border:"none", padding:"8px 2px 7px", display:"flex", flexDirection:"column", alignItems:"center", gap:2, cursor:"pointer", color:view===item.id?"var(--accent)":"var(--text-muted)", position:"relative", fontFamily:"DM Sans,sans-serif" }}>
+              <span style={{ fontSize:19, lineHeight:1, filter:view===item.id?"none":"grayscale(0.6)" }}>{item.icon}</span>
+              <span style={{ fontSize:10.5, fontWeight:view===item.id?600:400 }}>{item.label}</span>
+              {item.id==="acuerdos" && impagos.length>0 && <span style={{ position:"absolute", top:4, left:"calc(50% + 6px)", background:"#dc2626", color:"#fff", borderRadius:9, padding:"0 5px", fontSize:9.5, fontWeight:700, lineHeight:"15px" }}>{impagos.length}</span>}
+            </button>
+          ))}
+          <button onClick={()=>setMenuAbierto(true)} style={{ flex:1, background:"none", border:"none", padding:"8px 2px 7px", display:"flex", flexDirection:"column", alignItems:"center", gap:2, cursor:"pointer", color:"var(--text-muted)", fontFamily:"DM Sans,sans-serif" }}>
+            <span style={{ fontSize:19, lineHeight:1 }}>☰</span>
+            <span style={{ fontSize:10.5 }}>Más</span>
+          </button>
+        </nav>
+      )}
 
       {/* MODAL EXP DETALLE */}
       <Modal open={!!selectedExp} onClose={()=>{ setSelectedExp(null); setEditingExp(false); }} title={editingExp?"Editar Expediente":selectedExp?.numero} width={750}>
