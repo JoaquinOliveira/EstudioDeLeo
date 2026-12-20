@@ -951,6 +951,7 @@ export default function App() {
     if (!ok) { showToast("No se pudo guardar el pago","error"); return; }
     setCuotas(prev => prev.map(c => c.id === cuota.id ? {...c, pagado: nuevoPagado, fecha_pago: fecha} : c));
     loadImpagos();
+    loadCuotasHoy();
   }
 
   // ── IMPAGOS ── cuotas vencidas sin marcar como pagadas, de acuerdos activos
