@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { hoyLocal, diasDesde, fmtFecha, sumarMeses } from "./lib/fechas.js";
+import { hoyLocal, diasDesde, fmtFecha, sumarMeses, ultimoHabil } from "./lib/fechas.js";
 import { leerPlantilla, guardarPlantilla, restaurarPlantilla, datosReclamo, completar, linkGmail, linkMailto, linkWhatsapp, telWhatsapp, impagosCsv, impagosHtmlImprimir, ars } from "./lib/reclamos.js";
 import { TIPOS_CONVENIO, FIRMANTES, parsePeriodos, fmtRango, fmtPeriodos, montoEnLetras, descargarBlob, MESES, periodosConvenio, montoConvenio, autosPorDefecto } from "./lib/convenio.js";
 
@@ -455,6 +455,74 @@ function leerRuta() {
 }
 function guardado(k, def) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch { return def; } }
 
+// Resumen del día: lo primero que ve el estudio al entrar
+function ResumenDelDia({ impagos, cuotasHoy, recordatorios, fmtARS, celular, onAcuerdo, onRecordatorio, onVerImpagos }) {
+  const hoy = hoyLocal(), desde = ultimoHabil();
+  const vencieron = impagos.filter(c => c.vencimiento >= desde && c.vencimiento < hoy).sort((a,b)=>(parseFloat(b.monto)||0)-(parseFloat(a.monto)||0));
+  const vencenHoy = [...cuotasHoy].sort((a,b)=>(parseFloat(b.monto)||0)-(parseFloat(a.monto)||0));
+  const recsHoy = recordatorios.filter(r => r.fecha === hoy);
+  const atrasados = recordatorios.filter(r => r.fecha < hoy).length;
+  const [d,m] = hoy.split("-").slice(1).reverse();
+  const dias = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+  const [yy,mm,dd] = hoy.split("-").map(Number);
+  const nombreDia = dias[new Date(Date.UTC(yy,mm-1,dd)).getUTCDay()];
+  const [vd,vm] = desde.split("-").slice(1).reverse();
+  const nada = !vencieron.length && !vencenHoy.length && !recsHoy.length;
+  const tope = 6;
+  const cuenta = (n, uno, varios) => `${n} ${n===1?uno:varios}`;
+  const titulo = { fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:6 };
+  const fila = { display:"flex", justifyContent:"space-between", gap:12, fontSize:12.5, padding:"4px 0", color:"var(--text-secondary)", cursor:"pointer" };
+  const Lista = ({ items, color }) => (
+    <div>
+      {items.slice(0,tope).map(c => (
+        <div key={c.id} style={fila} onClick={()=>onAcuerdo(c)} title="Abrir el convenio">
+          <span style={{ overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{c.acuerdo.contribuyente_nombre} <span style={{ color:"var(--text-muted)", fontSize:11 }}>conv. {c.acuerdo.numero_convenio} · cuota {c.numero}</span></span>
+          <span style={{ fontFamily:"DM Mono,monospace", fontSize:11, color, whiteSpace:"nowrap" }}>{fmtARS(parseFloat(c.monto)||0)}</span>
+        </div>
+      ))}
+      {items.length>tope && <div style={{ fontSize:11.5, color:"var(--text-muted)", paddingTop:2, cursor:"pointer" }} onClick={onVerImpagos}>y {items.length-tope} más</div>}
+    </div>
+  );
+  return (
+    <div className="edl-resumen" style={{ background:"var(--bg-panel)", border:"1px solid var(--border)", borderLeft:"3px solid var(--accent)", borderRadius:10, padding:celular?"14px 14px":"18px 22px", marginBottom:24 }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:10, flexWrap:"wrap", marginBottom: nada?0:14 }}>
+        <span style={{ fontFamily:"Playfair Display,serif", fontSize:17, fontWeight:600, color:"var(--text-primary)" }}>Resumen del día</span>
+        <span style={{ fontSize:12, color:"var(--text-muted)", textTransform:"capitalize" }}>{nombreDia} {d}/{m}</span>
+      </div>
+      {nada ? (
+        <div style={{ fontSize:13, color:"var(--text-secondary)", marginTop:8 }}>Hoy no vence ninguna cuota y no hay recordatorios para hoy.{atrasados>0 && ` Quedan ${cuenta(atrasados,"recordatorio atrasado","recordatorios atrasados")} abajo.`}</div>
+      ) : (
+        <div style={{ display:"grid", gridTemplateColumns:celular?"1fr":"repeat(auto-fit,minmax(260px,1fr))", gap:celular?16:24 }}>
+          {vencieron.length>0 && (
+            <div>
+              <div style={titulo}>Vencieron sin pagarse desde el {vd}/{vm} · {vencieron.length}</div>
+              <Lista items={vencieron} color="#dc2626" />
+            </div>
+          )}
+          {vencenHoy.length>0 && (
+            <div>
+              <div style={titulo}>Vencen hoy · {vencenHoy.length}</div>
+              <Lista items={vencenHoy} color="var(--accent)" />
+            </div>
+          )}
+          {(recsHoy.length>0 || atrasados>0) && (
+            <div>
+              <div style={titulo}>Recordatorios de hoy · {recsHoy.length}</div>
+              {recsHoy.map(r => (
+                <div key={r.id} style={{ ...fila, cursor:r.expediente_id?"pointer":"default", justifyContent:"flex-start" }} onClick={()=>onRecordatorio(r)}>
+                  {r.expediente_numero && <span style={{ fontFamily:"DM Mono,monospace", fontSize:11, color:"var(--accent)", whiteSpace:"nowrap" }}>{r.expediente_numero}</span>}
+                  <span style={{ overflow:"hidden", textOverflow:"ellipsis" }}>{r.descripcion}</span>
+                </div>
+              ))}
+              {atrasados>0 && <div style={{ fontSize:11.5, color:"#dc2626", paddingTop:4 }}>{cuenta(atrasados,"recordatorio atrasado sin marcar","recordatorios atrasados sin marcar")}</div>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const celular = useEsCelular();
   const [menuAbierto, setMenuAbierto] = useState(false);
@@ -503,6 +571,7 @@ export default function App() {
   const [newContForm, setNewContForm] = useState({});
   const [contOptions, setContOptions] = useState([]);
   const [recordatorios, setRecordatorios] = useState([]);
+  const [cuotasHoy, setCuotasHoy] = useState([]);
   const [expRecordatorios, setExpRecordatorios] = useState([]);
   const [acuerdos, setAcuerdos] = useState([]);
   const [acuerdoPage, setAcuerdoPage] = useState(1);
@@ -687,6 +756,17 @@ export default function App() {
     safeDept.forEach(e => { if(e.depto) dCount[e.depto]=(dCount[e.depto]||0)+1; });
     setDash({ expCount, contCount, dCount, recent: safeRecent });
     setRecordatorios(safeRecs);
+    loadCuotasHoy();
+  }
+
+  // Cuotas sin pagar que vencen hoy, de acuerdos activos (para el resumen del día)
+  async function loadCuotasHoy() {
+    const hoy = await sbGet(`cuotas?pagado=eq.false&vencimiento=eq.${hoyLocal()}&select=id,acuerdo_id,numero,monto,vencimiento&limit=1000`, token);
+    const ids = [...new Set(hoy.map(c => c.acuerdo_id))];
+    if (!ids.length) { setCuotasHoy([]); return; }
+    const acs = await sbGet(`acuerdos?id=in.(${ids.join(",")})&select=id,numero_convenio,contribuyente_nombre,archivado`, token);
+    const acMap = {}; acs.forEach(a => { acMap[a.id] = a; });
+    setCuotasHoy(hoy.filter(c => acMap[c.acuerdo_id] && !acMap[c.acuerdo_id].archivado).map(c => ({ ...c, acuerdo: acMap[c.acuerdo_id] })));
   }
 
   // ── RECORDATORIOS ──
@@ -1350,6 +1430,14 @@ export default function App() {
           {/* DASHBOARD */}
           {view==="dashboard" && dash && (
             <div>
+              <ResumenDelDia impagos={impagos} cuotasHoy={cuotasHoy} recordatorios={recordatorios} fmtARS={fmtARS} celular={celular}
+                onAcuerdo={c=>openAcuerdo(c.acuerdo)}
+                onRecordatorio={async r=>{
+                  if (!r.expediente_id) return;
+                  const data = await sbGet(`expedientes?id=eq.${r.expediente_id}&select=id,numero,empresa,depto,juzgado,tipo,estado,monto_reclamado,monto_historico,fecha_inicio,periodos,notas,ultima_fecha&limit=1`, token);
+                  if (data && data[0]) openExp(data[0]);
+                }}
+                onVerImpagos={()=>{ setView("acuerdos"); setAcuerdoTab("impagos"); setImpagosTipo(""); }} />
               <div className="edl-kpis" style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:16, marginBottom:32 }}>
                 {[
                   { label:"Expedientes", value:dash.expCount.toLocaleString("es-AR"), sub:"en gestión activa" },

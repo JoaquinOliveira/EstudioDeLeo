@@ -19,3 +19,10 @@ export function sumarMeses(iso, n) {
   const ult = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth()+1, 0)).getUTCDate();
   return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth()+1).padStart(2,"0")}-${String(Math.min(d, ult)).padStart(2,"0")}`;
 }
+// Último día hábil antes de hoy (el lunes es el viernes; sábado y domingo también vuelven al viernes)
+export function ultimoHabil() {
+  const [y,m,d] = hoyLocal().split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m-1, d));
+  do { dt.setUTCDate(dt.getUTCDate() - 1); } while (dt.getUTCDay() === 0 || dt.getUTCDay() === 6);
+  return dt.toISOString().slice(0,10);
+}
