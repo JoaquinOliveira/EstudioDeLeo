@@ -127,7 +127,7 @@ window.fetch = async (url, opts={}) => {
   if (method==="POST") { const b=JSON.parse(opts.body||"{}"); const arr=(Array.isArray(b)?b:[b]).map(x=>({ id:uid(nextId++), created_at:new Date().toISOString(), ...x })); db[tabla].push(...arr); return resp(201, arr); }
   if (method==="PATCH") { const b=JSON.parse(opts.body||"{}"); rows.forEach(r=>Object.assign(r,b)); return resp(200, rows); }
   if (method==="DELETE") { db[tabla]=db[tabla].filter(r=>!rows.includes(r)); return resp(200, rows); }
-  const ord = u.searchParams.get("order"); if (ord) { const [c,dir]=ord.split("."); rows=rows.slice().sort((a,b)=>String(a[c]??"").localeCompare(String(b[c]??""),"es",{numeric:true})*(dir==="desc"?-1:1)); }
+  const ord = u.searchParams.get("order"); if (ord) { const [c,dir]=ord.split(",")[0].split("."); rows=rows.slice().sort((a,b)=>String(a[c]??"").localeCompare(String(b[c]??""),"es",{numeric:true})*(dir==="desc"?-1:1)); }
   const total = rows.length; const off=+(u.searchParams.get("offset")||0); const lim=+(u.searchParams.get("limit")||1000);
   return resp(200, method==="HEAD" ? null : rows.slice(off, off+lim), total);
 };
