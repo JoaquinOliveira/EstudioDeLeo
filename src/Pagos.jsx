@@ -53,6 +53,9 @@ export function PagoModal({ abierto, onClose, onGuardado, api, ui, fmtARS, showT
     if (abierto?.cuotaId) lista = [...lista.filter(c => c.id === abierto.cuotaId), ...lista.filter(c => c.id !== abierto.cuotaId)];
     setFilas(lista);
     setAsig(abierto?.pago ? Object.fromEntries(Object.entries(propias).map(([k, v]) => [k, String(v)])) : {});
+    // Si todos los convenios de la empresa son de la misma cuenta, se propone esa
+    const cuentasEmp = [...new Set(lista.map(c => c.acuerdo.obra_social).filter(Boolean))];
+    if (!abierto?.pago && !abierto?.cuotaId && cuentasEmp.length === 1) setForm(f => ({ ...f, cuenta: f.cuenta || cuentasEmp[0] }));
     if (!abierto?.pago && abierto?.cuotaId) {
       const c = lista.find(x => x.id === abierto.cuotaId);
       if (c) setForm(f => ({ ...f, monto: f.monto || String(c.disponible), cuenta: f.cuenta || c.acuerdo.obra_social || "" }));
