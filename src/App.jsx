@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import { hoyLocal, diasDesde, fmtFecha, sumarMeses, ultimoHabil } from "./lib/fechas.js";
 import { leerPlantilla, guardarPlantilla, restaurarPlantilla, datosReclamo, completar, linkGmail, linkMailto, linkWhatsapp, telWhatsapp, impagosCsv, impagosHtmlImprimir, ars } from "./lib/reclamos.js";
+import { PagoModal, PagosTab } from "./Pagos.jsx";
+import { CUENTAS, CUENTA_POR_TIPO, saldoCuota, esParcial, r2, mensajeError } from "./lib/pagos.js";
 import { TIPOS_CONVENIO, FIRMANTES, parsePeriodos, fmtRango, fmtPeriodos, montoEnLetras, descargarBlob, MESES, periodosConvenio, montoConvenio, autosPorDefecto } from "./lib/convenio.js";
 
 const SB_URL = import.meta.env.VITE_SB_URL;
@@ -172,8 +174,17 @@ async function sbInsert(table, data, token) {
   return Array.isArray(d) ? d[0] || null : d;
 }
 
+// Llama a una función de la base (registro de pagos). Devuelve { ok, data, error }
+async function sbRpc(fn, args, token) {
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method:"POST", headers:H(token), body:JSON.stringify(args||{}) });
+  if (checkAuth(r)) return { ok:false, error:{ message:"sesión vencida" } };
+  const d = await r.json().catch(()=>null);
+  return r.ok ? { ok:true, data:d } : { ok:false, error:d };
+}
+
 // Copia completa: baja todas las tablas de a 1000 filas (el tope de Supabase por pedido)
-const TABLAS_COPIA = ["expedientes","contribuyentes","acuerdos","cuotas","recordatorios","seguimientos","reclamos"];
+const TABLAS_PAGOS = ["pagos","imputaciones","pagos_cambios"]; // si la base todavía no las tiene, la copia sigue sin ellas
+const TABLAS_COPIA = ["expedientes","contribuyentes","acuerdos","cuotas","recordatorios","seguimientos","reclamos",...TABLAS_PAGOS];
 async function bajarTablaCompleta(tabla, token) {
   const filas = [];
   for (let desde = 0; ; desde += 1000) {
@@ -188,8 +199,18 @@ async function bajarTablaCompleta(tabla, token) {
 }
 async function armarCopiaCompleta(token) {
   const datos = {}, filas = {};
-  for (const t of TABLAS_COPIA) { datos[t] = await bajarTablaCompleta(t, token); filas[t] = datos[t].length; }
+  for (const t of TABLAS_COPIA) {
+    try { datos[t] = await bajarTablaCompleta(t, token); }
+    catch (e) { if (TABLAS_PAGOS.includes(t) && !String(e.message).includes("sesión")) continue; throw e; }
+    filas[t] = datos[t].length;
+  }
   return { estudio:"Estudio Jurídico De Leo", creada:new Date().toISOString(), filas, datos };
+}
+
+// Cuota con pago parcial: para impagos y el resumen cuenta lo que falta
+function conSaldo(c) {
+  if (!((parseFloat(c.monto_pagado) || 0) > 0)) return c;
+  return { ...c, monto_original: parseFloat(c.monto), monto: String(saldoCuota(c)), parcial: true };
 }
 
 // Lista de textos para filtros in.(...) de PostgREST, con comillas y escapes
@@ -447,7 +468,7 @@ function leerRuta() {
   const partes = (typeof location !== "undefined" ? location.hash : "").replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   const r = { view: VISTA_DE[partes[0]] || null, tab: null, detalle: null };
   for (const p of partes.slice(1)) {
-    if (p === "impagos" || p === "lista") r.tab = p;
+    if (p === "impagos" || p === "lista" || p === "pagos") r.tab = p;
     const m = p.match(/^(exp|emp|acu)-(.+)$/);
     if (m) r.detalle = { tipo: m[1], id: m[2] };
   }
@@ -587,6 +608,9 @@ export default function App() {
   const [cuotasForm, setCuotasForm] = useState([]);
   const [acuerdoExpOptions, setAcuerdoExpOptions] = useState([]);
   const [acuerdoTab, setAcuerdoTab] = useState(() => rutaInicial.current.tab || "lista");
+  const [pagoModal, setPagoModal] = useState(null);
+  const [pagosRecarga, setPagosRecarga] = useState(0);
+  const [favorPorCont, setFavorPorCont] = useState({});
   const [cuotasEdit, setCuotasEdit] = useState([]);
   const [guardandoAcuerdo, setGuardandoAcuerdo] = useState(false);
   const [reclamosPorCont, setReclamosPorCont] = useState({});
@@ -666,7 +690,7 @@ export default function App() {
 
   // La dirección sigue a la pantalla: #/expedientes, #/acuerdos/impagos, #/empresas/emp-<id>
   useEffect(() => {
-    const base = "#/" + RUTA_DE[view] + (view === "acuerdos" && acuerdoTab === "impagos" ? "/impagos" : "");
+    const base = "#/" + RUTA_DE[view] + (view === "acuerdos" && acuerdoTab !== "lista" ? "/" + acuerdoTab : "");
     let h = base;
     if (selectedAcuerdo?.id) h += "/acu-" + selectedAcuerdo.id;
     else if (selectedExp?.id) h += "/exp-" + selectedExp.id;
@@ -761,7 +785,7 @@ export default function App() {
 
   // Cuotas sin pagar que vencen hoy, de acuerdos activos (para el resumen del día)
   async function loadCuotasHoy() {
-    const hoy = await sbGet(`cuotas?pagado=eq.false&vencimiento=eq.${hoyLocal()}&select=id,acuerdo_id,numero,monto,vencimiento&limit=1000`, token);
+    const hoy = (await sbGet(`cuotas?pagado=eq.false&vencimiento=eq.${hoyLocal()}&select=*&limit=1000`, token)).map(conSaldo);
     const ids = [...new Set(hoy.map(c => c.acuerdo_id))];
     if (!ids.length) { setCuotasHoy([]); return; }
     const acs = await sbGet(`acuerdos?id=in.(${ids.join(",")})&select=id,numero_convenio,contribuyente_nombre,archivado`, token);
@@ -936,7 +960,7 @@ export default function App() {
   async function openAcuerdo(acuerdo) {
     setEditingAcuerdo(false);
     const [full, cuotasData] = await Promise.all([
-      sbGet(`acuerdos?id=eq.${acuerdo.id}&select=id,numero_convenio,contribuyente_nombre,expediente_id,expediente_numero,tipo,periodos,monto_total,cantidad_cuotas,notas,archivado&limit=1`, token),
+      sbGet(`acuerdos?id=eq.${acuerdo.id}&select=id,numero_convenio,contribuyente_nombre,expediente_id,expediente_numero,tipo,periodos,monto_total,cantidad_cuotas,notas,archivado,obra_social&limit=1`, token),
       sbGet(`cuotas?acuerdo_id=eq.${acuerdo.id}&order=numero.asc`, token),
     ]);
     const a = full[0] || acuerdo;
@@ -944,14 +968,29 @@ export default function App() {
     setCuotas(cuotasData);
   }
 
+  // Tocar una cuota: si está impaga se marca pagada (crea el pago por lo que falta);
+  // si está pagada se desmarca (los pagos cargados en Pagos quedan como saldo a favor)
   async function toggleCuota(cuota) {
-    const nuevoPagado = !cuota.pagado;
-    const fecha = nuevoPagado ? hoyLocal() : null;
-    const ok = await sbPatch("cuotas", cuota.id, { pagado: nuevoPagado, fecha_pago: fecha }, token);
-    if (!ok) { showToast("No se pudo guardar el pago","error"); return; }
-    setCuotas(prev => prev.map(c => c.id === cuota.id ? {...c, pagado: nuevoPagado, fecha_pago: fecha} : c));
+    let res;
+    if (cuota.pagado) {
+      if (!confirm(`¿Desmarcar la cuota ${cuota.numero}? Vuelve a quedar impaga. Si se pagó con un pago cargado en Pagos, ese monto queda a favor de la empresa.`)) return;
+      res = await sbRpc("desmarcar_cuota", { p_cuota: cuota.id }, token);
+    } else {
+      if (esParcial(cuota) && !confirm(`La cuota ${cuota.numero} tiene pagado ${fmtARS(parseFloat(cuota.monto_pagado))}. ¿La marco pagada con un pago de hoy por lo que falta (${fmtARS(saldoCuota(cuota))})?`)) return;
+      res = await sbRpc("marcar_cuota_pagada", { p_cuota: cuota.id, p_fecha: hoyLocal() }, token);
+    }
+    if (!res.ok) { showToast("No se pudo guardar el pago. " + mensajeError(res.error),"error"); return; }
+    await recargarTrasPago();
+  }
+
+  async function recargarTrasPago() {
+    if (selectedAcuerdo) {
+      const cs = await sbGet(`cuotas?acuerdo_id=eq.${selectedAcuerdo.id}&order=numero.asc`, token);
+      setCuotas(cs);
+    }
     loadImpagos();
     loadCuotasHoy();
+    setPagosRecarga(n => n + 1);
   }
 
   // ── IMPAGOS ── cuotas vencidas sin marcar como pagadas, de acuerdos activos
@@ -959,11 +998,11 @@ export default function App() {
 
   async function loadImpagos() {
     setImpagosLoading(true);
-    const vencidas = await sbGet(`cuotas?pagado=eq.false&vencimiento=lt.${hoyLocal()}&select=id,acuerdo_id,numero,monto,vencimiento&order=vencimiento.asc&limit=2000`, token);
+    const vencidas = (await sbGet(`cuotas?pagado=eq.false&vencimiento=lt.${hoyLocal()}&select=*&order=vencimiento.asc&limit=2000`, token)).map(conSaldo);
     const ids = [...new Set(vencidas.map(c => c.acuerdo_id))];
     let acMap = {};
     if (ids.length) {
-      const acs = await sbGet(`acuerdos?id=in.(${ids.join(",")})&select=id,numero_convenio,contribuyente_nombre,expediente_id,expediente_numero,tipo,periodos,cantidad_cuotas,archivado`, token);
+      const acs = await sbGet(`acuerdos?id=in.(${ids.join(",")})&select=id,numero_convenio,contribuyente_nombre,expediente_id,expediente_numero,tipo,periodos,cantidad_cuotas,archivado,obra_social`, token);
       acs.forEach(a => { acMap[a.id] = a; });
     }
     const lista = vencidas
@@ -978,6 +1017,13 @@ export default function App() {
     }
     setImpagos(lista.map(c => ({ ...c, contacto: contMap[c.acuerdo.contribuyente_nombre] || null })));
     setImpagosLoading(false);
+    // saldo a favor de cada empresa (pagos cargados que no se aplicaron a ninguna cuota)
+    if (nombres.length) {
+      const r = await fetch(`${SB_URL}/rest/v1/pagos_estado?contribuyente_nombre=in.(${inLista(nombres)})&libre=gt.0.01&select=contribuyente_nombre,libre&limit=1000`, { headers: H(token) });
+      const fav = {};
+      if (r.ok) (await r.json().catch(()=>[])).forEach(x => { fav[x.contribuyente_nombre] = r2((fav[x.contribuyente_nombre]||0) + (parseFloat(x.libre)||0)); });
+      setFavorPorCont(fav);
+    }
     loadReclamos(nombres);
   }
 
@@ -1180,6 +1226,7 @@ export default function App() {
           monto_total: parseFloat(f.monto),
           cantidad_cuotas: detalle.length,
           notas: [`Refinancia ${f.acuerdosViejos.map(a=>a.numero_convenio).join(", ")}.`, f.notas].filter(Boolean).join(" "),
+          ...(CUENTA_POR_TIPO[f.tipoConvenio] ? { obra_social: CUENTA_POR_TIPO[f.tipoConvenio] } : {}),
         }, token);
         if (!creado?.id) msgs.push("no se pudo cargar el convenio en la app");
         else {
@@ -1202,9 +1249,10 @@ export default function App() {
   }
 
   async function marcarImpagaPagada(cuota) {
-    const ok = await sbPatch("cuotas", cuota.id, { pagado: true, fecha_pago: hoyLocal() }, token);
-    if (!ok) { showToast("No se pudo guardar el pago","error"); return; }
+    const res = await sbRpc("marcar_cuota_pagada", { p_cuota: cuota.id, p_fecha: hoyLocal() }, token);
+    if (!res.ok) { showToast("No se pudo guardar el pago. " + mensajeError(res.error),"error"); return; }
     setImpagos(prev => prev.filter(c => c.id !== cuota.id));
+    setPagosRecarga(n => n + 1);
     showToast(`✓ Cuota ${cuota.numero} de ${cuota.acuerdo.contribuyente_nombre} marcada como pagada`);
   }
 
@@ -1250,6 +1298,7 @@ export default function App() {
       expediente_id: judicial ? (f.expediente_id || null) : null,
       expediente_numero: judicial ? (f.expediente_numero || null) : null,
       notas: f.notas || null,
+      obra_social: f.obra_social || null,
     }, token);
     if (!ok) errores.push("los datos del convenio");
     // Cuotas: borrar las quitadas, actualizar las cambiadas, crear las nuevas
@@ -1259,16 +1308,25 @@ export default function App() {
         if (c.id && !(await sbDelete("cuotas", c.id, token))) { errores.push(`borrar la cuota ${c.numero}`); estado.push(c); }
         continue;
       }
-      const datos = { numero: c.numero, monto: parseFloat(c.monto), vencimiento: c.vencimiento, pagado: !!c.pagado, fecha_pago: c.pagado ? (c.fecha_pago || hoyLocal()) : null };
+      // El pago de cada cuota lo lleva el registro de pagos: acá solo se marca o desmarca
+      const datos = { numero: c.numero, monto: parseFloat(c.monto), vencimiento: c.vencimiento };
+      const quierePagada = !!c.pagado;
       if (!c.id) {
-        const creada = await sbInsert("cuotas", { acuerdo_id: f.id, ...datos }, token);
-        if (!creada) { errores.push(`crear la cuota ${c.numero}`); estado.push(c); }
-        else estado.push({ ...creada, _orig: creada });
+        const creada = await sbInsert("cuotas", { acuerdo_id: f.id, ...datos, pagado:false }, token);
+        if (!creada) { errores.push(`crear la cuota ${c.numero}`); estado.push(c); continue; }
+        if (quierePagada && !(await sbRpc("marcar_cuota_pagada", { p_cuota: creada.id, p_fecha: c.fecha_pago || hoyLocal() }, token)).ok) errores.push(`el pago de la cuota ${c.numero}`);
+        estado.push({ ...creada, _orig: creada });
       } else {
         const o = c._orig || {};
-        const cambio = o.numero!==datos.numero || parseFloat(o.monto)!==datos.monto || o.vencimiento!==datos.vencimiento || !!o.pagado!==datos.pagado || (o.fecha_pago||null)!==(datos.fecha_pago||null);
-        if (cambio && !(await sbPatch("cuotas", c.id, datos, token))) { errores.push(`la cuota ${c.numero}`); estado.push(c); }
-        else estado.push({ ...c, ...datos, _orig: { ...c, ...datos } });
+        const cambio = o.numero!==datos.numero || parseFloat(o.monto)!==datos.monto || o.vencimiento!==datos.vencimiento;
+        if (cambio && !(await sbPatch("cuotas", c.id, datos, token))) { errores.push(`la cuota ${c.numero}`); estado.push(c); continue; }
+        if (quierePagada !== !!o.pagado) {
+          const res = quierePagada
+            ? await sbRpc("marcar_cuota_pagada", { p_cuota: c.id, p_fecha: hoyLocal() }, token)
+            : await sbRpc("desmarcar_cuota", { p_cuota: c.id, p_motivo: "Desmarcada al editar el convenio" }, token);
+          if (!res.ok) errores.push(`el pago de la cuota ${c.numero}`);
+        }
+        estado.push({ ...c, ...datos, _orig: { ...c, ...datos } });
       }
     }
     setCuotasEdit(estado);
@@ -1279,7 +1337,7 @@ export default function App() {
     }
     showToast("✓ Convenio actualizado");
     await openAcuerdo(f);
-    loadAcuerdos(); loadImpagos();
+    loadAcuerdos(); loadImpagos(); setPagosRecarga(n => n + 1);
   }
 
   function agregarCuotaEdit() {
@@ -1311,6 +1369,7 @@ export default function App() {
       monto_total: f.monto_total || null,
       cantidad_cuotas: cuotasForm.length,
       notas: f.notas || null,
+      ...(f.obra_social ? { obra_social: f.obra_social } : {}),
     }, token);
     const created = Array.isArray(res) ? res[0] : res;
     if (!created?.id) { showToast("Error al crear acuerdo","error"); return; }
@@ -1353,6 +1412,11 @@ export default function App() {
     return g;
   }, {})).sort((a,b) => b.maxDias - a.maxDias);
   const fmtARS = n => "ARS " + n.toLocaleString("es-AR",{minimumFractionDigits:2, maximumFractionDigits:2});
+  const api = {
+    get: path => sbGet(path, token),
+    raw: path => fetch(`${SB_URL}/rest/v1/${path}`, { headers: H(token) }),
+    rpc: (fn, args) => sbRpc(fn, args, token),
+  };
 
   return (
     <div className={celular ? "edl-m" : ""} style={{ display:"flex", minHeight:"100vh", background:"var(--bg-app)", color:"var(--text-primary)", fontFamily:"DM Sans,sans-serif" }}>
@@ -1631,7 +1695,7 @@ export default function App() {
           {/* ACUERDOS */}
           {view==="acuerdos" && (
             <div style={{ display:"flex", gap:6, marginBottom:18, borderBottom:"1px solid var(--border)" }}>
-              {[["lista","Acuerdos"],["impagos","Impagos para reclamar"]].map(([id,label])=>(
+              {[["lista","Acuerdos"],["impagos","Impagos para reclamar"],["pagos","Pagos"]].map(([id,label])=>(
                 <button key={id} onClick={()=>setAcuerdoTab(id)} style={{ background:"none", border:"none", borderBottom: acuerdoTab===id?"2px solid var(--accent)":"2px solid transparent", color: acuerdoTab===id?"var(--accent)":"var(--text-secondary)", padding:"8px 14px", fontSize:13.5, fontFamily:"DM Sans,sans-serif", fontWeight: acuerdoTab===id?600:400, cursor:"pointer", display:"flex", alignItems:"center", gap:8, marginBottom:-1 }}>
                   {label}
                   {id==="impagos" && impagos.length>0 && <span style={{ background:"#dc2626", color:"#fff", borderRadius:10, padding:"0 7px", fontSize:10, fontWeight:700, lineHeight:"16px" }}>{impagos.length}</span>}
@@ -1690,6 +1754,8 @@ export default function App() {
                     <button onClick={()=>abrirReclamo(g,"whatsapp")} style={{ ...btnG, padding:"5px 11px", fontSize:12 }}>💬 WhatsApp</button>
                     <button onClick={()=>abrirNuevoConvenio(g)} style={{ ...btnG, padding:"5px 11px", fontSize:12 }}>📄 Nuevo convenio</button>
                     <button onClick={()=>abrirFicha(g.nombre)} style={{ ...btnG, padding:"5px 11px", fontSize:12 }}>Ficha de deuda</button>
+                    <button onClick={()=>setPagoModal({ empresa:g.nombre })} style={{ ...btnG, padding:"5px 11px", fontSize:12 }}>💵 Registrar pago</button>
+                    {favorPorCont[g.nombre] > 0 && <button onClick={()=>setAcuerdoTab("pagos")} title="Pagos cargados que no se aplicaron a ninguna cuota" style={{ background:"rgba(180,83,9,0.12)", color:"#b45309", border:"1px solid rgba(180,83,9,0.35)", borderRadius:6, padding:"4px 10px", fontSize:11.5, cursor:"pointer" }}>Tiene {fmtARS(favorPorCont[g.nombre])} a favor</button>}
                     <span style={{ fontSize:11, color:"var(--text-muted)", marginLeft:"auto" }}>
                       {(reclamosPorCont[g.nombre]||[]).length
                         ? `Último reclamo ${fmtFecha(reclamosPorCont[g.nombre][0].created_at)} por ${reclamosPorCont[g.nombre][0].canal==="whatsapp"?"WhatsApp":"mail"}${reclamosPorCont[g.nombre].length>1?` (${reclamosPorCont[g.nombre].length} en total)`:""}`
@@ -1708,7 +1774,7 @@ export default function App() {
                             <td style={{ padding:"10px 16px", color:"var(--text-secondary)", fontSize:12 }}>{c.numero}{c.acuerdo.cantidad_cuotas?` de ${c.acuerdo.cantidad_cuotas}`:""}</td>
                             <td style={{ padding:"10px 16px", fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--text-secondary)" }}>{fmtFecha(c.vencimiento)}</td>
                             <td style={{ padding:"10px 16px" }}><span style={{ background: dias>30?"rgba(220,38,38,0.15)":"rgba(249,115,22,0.15)", color: dias>30?"#dc2626":"#c2410c", padding:"2px 8px", borderRadius:4, fontSize:11, fontFamily:"DM Mono,monospace", whiteSpace:"nowrap" }}>{dias} día{dias!==1?"s":""}</span></td>
-                            <td style={{ padding:"10px 16px", fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--text-primary)", whiteSpace:"nowrap" }}>{fmtARS(parseFloat(c.monto)||0)}</td>
+                            <td style={{ padding:"10px 16px", fontFamily:"DM Mono,monospace", fontSize:12, color:"var(--text-primary)", whiteSpace:"nowrap" }}>{fmtARS(parseFloat(c.monto)||0)}{c.parcial && <div style={{ fontFamily:"DM Sans,sans-serif", fontSize:10.5, color:"#b45309" }}>falta, de {fmtARS(c.monto_original)}</div>}</td>
                             <td style={{ padding:"10px 16px", textAlign:"right" }}>
                               <button onClick={()=>marcarImpagaPagada(c)} title="Marcar como pagada hoy" style={{ background:"rgba(34,197,94,0.12)", color:"#16a34a", border:"1px solid rgba(34,197,94,0.3)", borderRadius:6, padding:"4px 10px", fontSize:11, cursor:"pointer", whiteSpace:"nowrap" }}>✓ Pagó</button>
                             </td>
@@ -1720,6 +1786,13 @@ export default function App() {
                 </div>
               ))}
             </div>
+          )}
+
+          {view==="acuerdos" && acuerdoTab==="pagos" && (
+            <PagosTab api={api} ui={{ btnG, btnD, btnP, inputS }} fmtARS={fmtARS} showToast={showToast} recargar={pagosRecarga}
+              onNuevo={()=>{ if (contOptions.length===0) loadContOptions(); setPagoModal({}); }}
+              onReimputar={p=>setPagoModal({ pago:p })}
+              onAbrirConvenio={a=>openAcuerdo(a)} />
           )}
 
           {view==="acuerdos" && acuerdoTab==="lista" && (
@@ -2107,8 +2180,8 @@ export default function App() {
                 🗄 Este acuerdo está archivado
               </div>
             )}
-            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:20 }}>
-              {[["Contribuyente",selectedAcuerdo.contribuyente_nombre],["Expediente",selectedAcuerdo.expediente_numero||"Extrajudicial"],["Períodos",selectedAcuerdo.periodos||"—"]].map(([l,v])=>(
+            <div style={{ display:"grid", gridTemplateColumns:"1.6fr 1fr 1fr 0.8fr", gap:14, marginBottom:20 }}>
+              {[["Contribuyente",selectedAcuerdo.contribuyente_nombre],["Expediente",selectedAcuerdo.expediente_numero||"Extrajudicial"],["Períodos",selectedAcuerdo.periodos||"—"],["Cuenta",selectedAcuerdo.obra_social||"Sin cargar"]].map(([l,v])=>(
                 <div key={l}><div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:4 }}>{l}</div><div style={{ fontSize:14, color:"var(--text-primary)" }}>{v}</div></div>
               ))}
             </div>
@@ -2131,26 +2204,31 @@ export default function App() {
                 <div style={{ background:"var(--bg-elevated)", borderRadius:8, padding:14, fontSize:12.5, color:"var(--text-secondary)", lineHeight:1.7, whiteSpace:"pre-wrap" }}>{selectedAcuerdo.notas}</div>
               </div>
             )}
-            <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase", marginBottom:12 }}>Cuotas</div>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12, gap:8, flexWrap:"wrap" }}>
+              <div style={{ fontFamily:"DM Mono,monospace", fontSize:10, color:"var(--text-muted)", letterSpacing:"0.12em", textTransform:"uppercase" }}>Cuotas</div>
+              <button onClick={()=>setPagoModal({ empresa:selectedAcuerdo.contribuyente_nombre, cuotaId:(cuotas.find(c=>!c.pagado)||{}).id })} style={{ ...btnG, padding:"4px 10px", fontSize:12 }} title="Un pago que cubre una o varias cuotas, de este o de otros convenios">💵 Registrar pago</button>
+            </div>
             <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(200px,1fr))", gap:10, marginBottom:20 }}>
               {cuotas.map(c => {
                 const hoy = hoyLocal();
                 const vencida = !c.pagado && c.vencimiento < hoy;
                 const esHoy = !c.pagado && c.vencimiento === hoy;
-                const bg = c.pagado ? "rgba(34,197,94,0.08)" : vencida ? "rgba(220,38,38,0.08)" : esHoy ? "var(--accent-dim)" : "var(--bg-elevated)";
-                const border = c.pagado ? "1.5px solid rgba(34,197,94,0.4)" : vencida ? "1.5px solid rgba(220,38,38,0.4)" : esHoy ? "1.5px solid var(--accent)" : "1px solid var(--border)";
+                const parcial = esParcial(c);
+                const bg = c.pagado ? "rgba(34,197,94,0.08)" : parcial ? "rgba(180,83,9,0.08)" : vencida ? "rgba(220,38,38,0.08)" : esHoy ? "var(--accent-dim)" : "var(--bg-elevated)";
+                const border = c.pagado ? "1.5px solid rgba(34,197,94,0.4)" : parcial ? "1.5px solid rgba(180,83,9,0.45)" : vencida ? "1.5px solid rgba(220,38,38,0.4)" : esHoy ? "1.5px solid var(--accent)" : "1px solid var(--border)";
                 return (
                   <div key={c.id} onClick={()=>toggleCuota(c)} style={{ background:bg, border, borderRadius:8, padding:"12px 14px", cursor:"pointer", transition:"all 0.15s", userSelect:"none" }}
                     onMouseEnter={ev=>ev.currentTarget.style.opacity="0.8"} onMouseLeave={ev=>ev.currentTarget.style.opacity="1"}>
                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
                       <span style={{ fontFamily:"DM Mono,monospace", fontSize:11, fontWeight:600, color: c.pagado?"#16a34a":vencida?"#dc2626":esHoy?"var(--accent)":"var(--text-secondary)" }}>Cuota {c.numero}</span>
-                      <span style={{ fontSize:16 }}>{c.pagado?"✅":vencida?"⚠️":esHoy?"📅":"⬜"}</span>
+                      <span style={{ fontSize:16 }}>{c.pagado?"✅":parcial?"◐":vencida?"⚠️":esHoy?"📅":"⬜"}</span>
                     </div>
                     <div style={{ fontFamily:"DM Mono,monospace", fontSize:13, fontWeight:600, color:"var(--text-primary)", marginBottom:4 }}>
                       ARS {parseFloat(c.monto).toLocaleString("es-AR",{minimumFractionDigits:2})}
                     </div>
                     <div style={{ fontSize:11, color:"var(--text-muted)" }}>Vence: {c.vencimiento}</div>
                     {c.pagado && c.fecha_pago && <div style={{ fontSize:11, color:"#16a34a", marginTop:2 }}>Pagado: {c.fecha_pago}</div>}
+                    {parcial && <div style={{ fontSize:11, color:"#b45309", marginTop:2 }}>Pagó {fmtARS(parseFloat(c.monto_pagado))}, falta {fmtARS(saldoCuota(c))}</div>}
                   </div>
                 );
               })}
@@ -2166,7 +2244,7 @@ export default function App() {
         )}
         {selectedAcuerdo && editingAcuerdo && (
           <div>
-            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:14 }}>
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr 1fr", gap:14, marginBottom:14 }}>
               <Field label="Nº Convenio *"><input value={acuerdoForm.numero_convenio||""} onChange={e=>setAcuerdoForm(f=>({...f,numero_convenio:e.target.value}))} style={inputS} /></Field>
               <Field label="Tipo">
                 <select value={acuerdoForm.tipo||"extrajudicial"} onChange={e=>setAcuerdoForm(f=>({...f,tipo:e.target.value}))} style={inputS}>
@@ -2175,6 +2253,12 @@ export default function App() {
                 </select>
               </Field>
               <Field label="Períodos"><input value={acuerdoForm.periodos||""} onChange={e=>setAcuerdoForm(f=>({...f,periodos:e.target.value}))} style={inputS} placeholder="Ej: 01/2024 a 12/2025" /></Field>
+              <Field label="Cuenta">
+                <select value={acuerdoForm.obra_social||""} onChange={e=>setAcuerdoForm(f=>({...f,obra_social:e.target.value||null}))} style={inputS}>
+                  <option value="">Sin cargar</option>
+                  {CUENTAS.map(c=><option key={c} value={c}>{c}</option>)}
+                </select>
+              </Field>
             </div>
             <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
               <Field label="Contribuyente *">
@@ -2233,9 +2317,12 @@ export default function App() {
         )}
       </Modal>
 
+      <PagoModal abierto={pagoModal} onClose={()=>setPagoModal(null)} onGuardado={recargarTrasPago} api={api}
+        ui={{ Modal, Field, btnP, btnG, inputS }} fmtARS={fmtARS} showToast={showToast} empresas={contOptions} />
+
       {/* MODAL NUEVO ACUERDO */}
       <Modal open={showNewAcuerdo} onClose={()=>{ setShowNewAcuerdo(false); setNewAcuerdoForm({tipo:"extrajudicial",cantidad_cuotas:1}); setCuotasForm([]); }} title="Nuevo Acuerdo" width={780}>
-        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14, marginBottom:14 }}>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr 1fr", gap:14, marginBottom:14 }}>
           <Field label="Nº Convenio *"><input value={newAcuerdoForm.numero_convenio||""} onChange={e=>setNewAcuerdoForm(f=>({...f,numero_convenio:e.target.value}))} style={inputS} placeholder="Ej: CONV-2026-001" /></Field>
           <Field label="Tipo">
             <select value={newAcuerdoForm.tipo||"extrajudicial"} onChange={e=>setNewAcuerdoForm(f=>({...f,tipo:e.target.value,expediente_id:null,expediente_numero:null}))} style={inputS}>
@@ -2244,6 +2331,12 @@ export default function App() {
             </select>
           </Field>
           <Field label="Períodos"><input value={newAcuerdoForm.periodos||""} onChange={e=>setNewAcuerdoForm(f=>({...f,periodos:e.target.value}))} style={inputS} placeholder="Ej: 01/2024 a 12/2025" /></Field>
+          <Field label="Cuenta">
+            <select value={newAcuerdoForm.obra_social||""} onChange={e=>setNewAcuerdoForm(f=>({...f,obra_social:e.target.value}))} style={inputS}>
+              <option value="">Sin cargar</option>
+              {CUENTAS.map(c=><option key={c} value={c}>{c}</option>)}
+            </select>
+          </Field>
         </div>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14, marginBottom:14 }}>
           <Field label="Contribuyente *">
